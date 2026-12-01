@@ -4,6 +4,7 @@ on:
     branches:
       - master
       - develop
+      - feat/admin-ux-redesign
 jobs:
   test:
     name: Run tests
@@ -40,7 +41,7 @@ jobs:
     env:
       OWNER: ${{ github.repository_owner }}
       IMAGE: ${{ matrix.image }}
-      TAG: ${{ github.ref_name == 'develop' && 'develop' || 'latest' }}
+      TAG: ${{ github.ref_name == 'master' && 'latest' || github.ref_name == 'develop' && 'develop' || 'admin-ux-redesign' }}
     steps:
       - uses: actions/checkout@v6
 
