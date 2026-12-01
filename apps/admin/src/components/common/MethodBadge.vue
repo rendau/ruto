@@ -44,37 +44,37 @@ const kind = computed(() => {
 }
 
 .method-badge--get {
-  background: rgba(99, 226, 183, 0.16);
-  color: #63e2b7;
+  background: var(--c-badge-get-bg);
+  color: var(--c-badge-get-fg);
 }
 
 .method-badge--post {
-  background: rgba(112, 192, 232, 0.16);
-  color: #70c0e8;
+  background: var(--c-badge-post-bg);
+  color: var(--c-badge-post-fg);
 }
 
 .method-badge--put {
-  background: rgba(242, 201, 125, 0.16);
-  color: #f2c97d;
+  background: var(--c-badge-put-bg);
+  color: var(--c-badge-put-fg);
 }
 
 .method-badge--patch {
-  background: rgba(201, 164, 244, 0.16);
-  color: #c9a4f4;
+  background: var(--c-badge-patch-bg);
+  color: var(--c-badge-patch-fg);
 }
 
 .method-badge--delete {
-  background: rgba(232, 128, 128, 0.16);
-  color: #e88080;
+  background: var(--c-badge-delete-bg);
+  color: var(--c-badge-delete-fg);
 }
 
 .method-badge--grpc {
-  background: rgba(122, 214, 201, 0.16);
-  color: #7ad6c9;
+  background: var(--c-badge-grpc-bg);
+  color: var(--c-badge-grpc-fg);
 }
 
 .method-badge--default {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--c-hover-strong);
   color: var(--c-text-2);
 }
 </style>

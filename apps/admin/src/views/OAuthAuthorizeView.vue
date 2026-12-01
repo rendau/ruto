@@ -145,9 +145,8 @@ onMounted(async () => {
   transform: translateX(-50%);
   background: radial-gradient(
     circle,
-    rgba(99, 226, 183, 0.16),
-    rgba(99, 226, 183, 0.05) 45%,
-    transparent 70%
+    var(--c-primary-soft),
+    transparent 68%
   );
   pointer-events: none;
 }

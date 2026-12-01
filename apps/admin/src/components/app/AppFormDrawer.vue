@@ -23,6 +23,7 @@ import { apiErrorMessage } from "@/api/http";
 import { emptyApp, hasCompressionOverrides, hasRateLimitOverrides } from "@/lib/entities";
 import { rateLimitError } from "@/lib/rateLimit";
 import { useAppForm } from "@/composables/useAppForm";
+import { useDeployPrompt } from "@/composables/useDeployPrompt";
 import { useEntityForm } from "@/composables/useEntityForm";
 import { useIsMobile } from "@/composables/useIsMobile";
 import { useAppsStore } from "@/stores/apps";
@@ -40,6 +41,7 @@ import type { AppCreateRep, AppMain } from "@/api/types";
 const router = useRouter();
 const message = useMessage();
 const appForm = useAppForm();
+const { notifySaved } = useDeployPrompt();
 const appsStore = useAppsStore();
 const authStore = useAuthStore();
 const rootStore = useRootStore();
@@ -99,15 +101,22 @@ const { formRef, submitting, isEdit, submit } = useEntityForm<AppMain, AppCreate
   entity: () => appForm.app.value,
   seed: (app) => {
     Object.assign(model, app ? (JSON.parse(JSON.stringify(app)) as AppMain) : emptyApp());
-    expandedNames.value = nonDefaultSections();
+    const expanded = nonDefaultSections();
+    const target = appForm.focusSection.value;
+    if (target && !expanded.includes(target)) {
+      expanded.push(target);
+    }
+    expandedNames.value = expanded;
     void rootStore.ensureLoaded();
     void appsStore.ensureLoaded();
   },
   create: () => createApp(model),
   update: () => updateApp(model),
   messages: { created: "Application created", updated: "Application saved" },
+  silentSuccess: true,
   validate: validateRateLimit,
   onSaved: (created) => {
+    notifySaved(created?.id ? "Application created" : "Application saved");
     void appsStore.refresh();
     window.dispatchEvent(new CustomEvent("app:saved", { detail: { id: created?.id || model.id } }));
     appForm.close();

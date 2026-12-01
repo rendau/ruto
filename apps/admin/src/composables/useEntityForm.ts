@@ -12,6 +12,8 @@ export interface UseEntityFormOptions<E, CreateRep> {
   onSaved: (created?: CreateRep) => void;
   /** Optional extra validation beyond the NForm rules. Return false to abort. */
   validate?: () => boolean | Promise<boolean>;
+  /** Skip the default message.success when onSaved displays its own notification. */
+  silentSuccess?: boolean;
 }
 
 export function useEntityForm<E, CreateRep = unknown>(options: UseEntityFormOptions<E, CreateRep>) {
@@ -46,11 +48,11 @@ export function useEntityForm<E, CreateRep = unknown>(options: UseEntityFormOpti
       const entity = options.entity();
       if (entity !== null) {
         await options.update(entity);
-        message.success(options.messages.updated);
+        if (!options.silentSuccess) message.success(options.messages.updated);
         options.onSaved();
       } else {
         const created = await options.create();
-        message.success(options.messages.created);
+        if (!options.silentSuccess) message.success(options.messages.created);
         options.onSaved(created);
       }
     } catch (error) {

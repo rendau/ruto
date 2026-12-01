@@ -24,7 +24,7 @@ import CopyText from "@/components/common/CopyText.vue";
 import DefList from "@/components/common/DefList.vue";
 import DefRow from "@/components/common/DefRow.vue";
 import SparklineChart from "@/components/monitoring/SparklineChart.vue";
-import type { ClientStatIpLimit, ClientStatItem, ClientStatPoint } from "@/api/types";
+import type { ClientStatBlock, ClientStatIpLimit, ClientStatItem, ClientStatPoint } from "@/api/types";
 
 const props = defineProps<{
   show: boolean;
@@ -36,7 +36,11 @@ const props = defineProps<{
   rangeSeconds: number;
   canBlock: boolean;
 }>();
-const emit = defineEmits<{ "update:show": [value: boolean]; block: [item: ClientStatItem] }>();
+const emit = defineEmits<{
+  "update:show": [value: boolean];
+  block: [item: ClientStatItem];
+  unblock: [block: ClientStatBlock];
+}>();
 
 const message = useMessage();
 const isMobile = useIsMobile();
@@ -276,9 +280,14 @@ function relative(unix: number): string {
               <template v-else>no end</template>
             </DefRow>
           </DefList>
-          <RouterLink :to="{ name: 'blocked-clients' }" class="cs__link">
-            Manage it on the Blocked clients page →
-          </RouterLink>
+          <div class="cs__block-actions">
+            <NButton v-if="canBlock" size="small" secondary @click="emit('unblock', block)">
+              Unblock address
+            </NButton>
+            <RouterLink :to="{ name: 'blocked-clients' }" class="cs__link">
+              Open blocklist →
+            </RouterLink>
+          </div>
         </div>
 
         <NAlert v-else-if="isTrusted" type="success" :bordered="false">
@@ -399,6 +408,15 @@ function relative(unix: number): string {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.cs__block-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 4px;
 }
 
 .cs__who {

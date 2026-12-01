@@ -13,16 +13,17 @@ import {
 } from "naive-ui";
 import { storeToRefs } from "pinia";
 import { useAuthStore } from "@/stores/auth";
+import { useUiStore } from "@/stores/ui";
 import { apiErrorMessage } from "@/api/http";
+import { THEMES, type ThemeId } from "@/theme";
 import PageContainer from "@/components/common/PageContainer.vue";
 import SectionCard from "@/components/common/SectionCard.vue";
 import StatusTag from "@/components/common/StatusTag.vue";
-import ApiKeySection from "@/components/apikey/ApiKeySection.vue";
-import OAuthGrantSection from "@/components/oauth/OAuthGrantSection.vue";
 
 const message = useMessage();
 const router = useRouter();
 const authStore = useAuthStore();
+const uiStore = useUiStore();
 const { profile, isAdmin } = storeToRefs(authStore);
 
 const formRef = ref<FormInst | null>(null);
@@ -49,6 +50,10 @@ const accessLabel = computed(() => {
     : "No applications";
 });
 
+function pickTheme(id: ThemeId): void {
+  uiStore.setTheme(id);
+}
+
 async function save(): Promise<void> {
   try {
     await formRef.value?.validate();
@@ -59,12 +64,13 @@ async function save(): Promise<void> {
   try {
     await authStore.updateProfile({
       name: model.name,
-      ...(model.password ? { password: model.password, current_password: model.currentPassword } : {})
+      ...(model.password
+        ? { password: model.password, current_password: model.currentPassword }
+        : {})
     });
     model.password = "";
     model.currentPassword = "";
     message.success("Profile updated");
-    router.back();
   } catch (error) {
     message.error(apiErrorMessage(error, "Failed to update profile"));
   } finally {
@@ -74,7 +80,7 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <PageContainer :width="640">
+  <PageContainer :width="720">
     <div class="page-head">
       <h1 class="page-head__title">Profile</h1>
     </div>
@@ -99,6 +105,33 @@ async function save(): Promise<void> {
           <span class="account__label">Access</span>
           <span>{{ accessLabel }}</span>
         </div>
+      </div>
+    </SectionCard>
+
+    <SectionCard
+      title="Appearance"
+      description="Soft eye-friendly light themes and Studio Dark — saved per browser"
+    >
+      <div class="themes-grid">
+        <button
+          v-for="preset in THEMES"
+          :key="preset.id"
+          type="button"
+          class="theme-card"
+          :class="{ 'theme-card--active': uiStore.themeId === preset.id }"
+          @click="pickTheme(preset.id)"
+        >
+          <div class="theme-card__preview" :style="{ background: preset.tokens.bg }">
+            <span class="theme-card__rail" :style="{ background: preset.tokens.railBg }" />
+            <span class="theme-card__surface" :style="{ background: preset.tokens.surface }">
+              <span class="theme-card__accent" :style="{ background: preset.tokens.primary }" />
+            </span>
+          </div>
+          <div class="theme-card__meta">
+            <span class="theme-card__name">{{ preset.name }}</span>
+            <span class="theme-card__desc muted">{{ preset.tagline }}</span>
+          </div>
+        </button>
       </div>
     </SectionCard>
 
@@ -128,15 +161,27 @@ async function save(): Promise<void> {
       </NForm>
     </SectionCard>
 
-    <ApiKeySection v-if="isAdmin" />
-    <OAuthGrantSection v-if="isAdmin" />
+    <SectionCard
+      v-if="isAdmin"
+      title="API keys &amp; OAuth integrations"
+      description="Moved to Users &amp; Access so agent credentials live alongside user management"
+    >
+      <div class="access-links">
+        <NButton secondary @click="router.push({ name: 'users', query: { tab: 'api-keys' } })">
+          Manage API keys →
+        </NButton>
+        <NButton secondary @click="router.push({ name: 'users', query: { tab: 'oauth' } })">
+          Manage OAuth apps →
+        </NButton>
+      </div>
+    </SectionCard>
   </PageContainer>
 </template>
 
 <style scoped>
 .page-head__title {
   margin: 0;
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 700;
 }
 
@@ -155,5 +200,88 @@ async function save(): Promise<void> {
 .account__label {
   font-size: 12.5px;
   color: var(--c-text-3);
+}
+
+.themes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--c-border);
+  background: var(--c-surface-2);
+  color: var(--c-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, transform 0.12s ease;
+}
+
+.theme-card:hover {
+  border-color: var(--c-border-strong);
+  transform: translateY(-1px);
+}
+
+.theme-card--active {
+  border-color: var(--c-primary);
+  box-shadow: 0 0 0 1px var(--c-primary);
+}
+
+.theme-card__preview {
+  display: flex;
+  height: 44px;
+  border-radius: 7px;
+  border: 1px solid var(--c-border);
+  overflow: hidden;
+  padding: 5px;
+  gap: 5px;
+}
+
+.theme-card__rail {
+  width: 12px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.theme-card__surface {
+  flex: 1 1 auto;
+  border-radius: 4px;
+  padding: 6px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+}
+
+.theme-card__accent {
+  width: 24px;
+  height: 7px;
+  border-radius: 999px;
+}
+
+.theme-card__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.theme-card__name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.theme-card__desc {
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.access-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 </style>

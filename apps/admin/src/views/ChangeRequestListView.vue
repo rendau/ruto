@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { computed, h, onMounted, reactive, ref, watch } from "vue";
 import {
+  NBadge,
   NButton,
   NDataTable,
   NIcon,
   NPagination,
-  NSelect,
   NTag,
   useMessage,
-  type DataTableColumns,
-  type SelectOption
+  type DataTableColumns
 } from "naive-ui";
 import { RefreshOutline } from "@vicons/ionicons5";
 import { listChangeRequests } from "@/api/changeRequest";
@@ -18,7 +17,6 @@ import { useChangeRequestsStore } from "@/stores/changeRequests";
 import { useIsMobile } from "@/composables/useIsMobile";
 import { formatUnixDateTime } from "@/lib/datetime";
 import {
-  CHANGE_REQUEST_STATUS_LABEL,
   changeRequestStatusLabel,
   changeRequestStatusTag
 } from "@/lib/changeRequest";
@@ -38,9 +36,13 @@ const rows = ref<ChangeRequestMain[]>([]);
 const loading = ref(false);
 const status = ref<StatusFilter>("pending");
 
-const statusOptions: SelectOption[] = [
-  { label: "All statuses", value: "all" },
-  ...Object.entries(CHANGE_REQUEST_STATUS_LABEL).map(([value, label]) => ({ label, value }))
+const statusTabs: Array<{ label: string; value: StatusFilter }> = [
+  { label: "Pending", value: "pending" },
+  { label: "Applied", value: "applied" },
+  { label: "Rejected", value: "rejected" },
+  { label: "Outdated", value: "outdated" },
+  { label: "Expired", value: "expired" },
+  { label: "All", value: "all" }
 ];
 
 const pagination = reactive({
@@ -192,12 +194,26 @@ onMounted(fetchRequests);
     </div>
 
     <SectionCard>
-      <NSelect
-        v-model:value="status"
-        :options="statusOptions"
-        class="cr-list__filter"
-        aria-label="Status"
-      />
+      <div class="cr-tabs" role="tablist" aria-label="Status filter">
+        <button
+          v-for="item in statusTabs"
+          :key="item.value"
+          type="button"
+          role="tab"
+          :aria-selected="status === item.value"
+          class="cr-tab"
+          :class="{ 'cr-tab--active': status === item.value }"
+          @click="status = item.value"
+        >
+          <span>{{ item.label }}</span>
+          <NBadge
+            v-if="item.value === 'pending' && changeRequestsStore.pendingCount > 0"
+            :value="changeRequestsStore.pendingCount"
+            :max="99"
+            type="warning"
+          />
+        </button>
+      </div>
 
       <template v-if="isMobile">
         <div v-if="rows.length" class="cr-cards">
@@ -282,9 +298,39 @@ onMounted(fetchRequests);
   font-size: 13px;
 }
 
-.cr-list__filter {
-  max-width: 220px;
+.cr-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-bottom: 16px;
+}
+
+.cr-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--c-border);
+  background: transparent;
+  color: var(--c-text-2);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.cr-tab:hover {
+  background: var(--c-hover);
+  color: var(--c-text);
+}
+
+.cr-tab--active {
+  background: var(--c-primary-soft);
+  border-color: var(--c-primary-border);
+  color: var(--c-primary);
+  font-weight: 600;
 }
 
 :deep(.cr-title-btn) {

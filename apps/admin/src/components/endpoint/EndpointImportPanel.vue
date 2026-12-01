@@ -413,8 +413,8 @@ watch(
 }
 
 .import__row--invalid {
-  border-color: rgba(232, 178, 58, 0.3);
-  background: rgba(232, 178, 58, 0.06);
+  border-color: var(--c-warning);
+  background: var(--c-warning-soft);
   opacity: 1;
 }
 

@@ -5,7 +5,7 @@ import { removeBlockedClient } from "@/api/blockedClient";
 import { apiErrorMessage } from "@/api/http";
 import type { BlockedClientMain } from "@/api/types";
 
-const props = defineProps<{ show: boolean; row: BlockedClientMain | null }>();
+const props = defineProps<{ show: boolean; row: Pick<BlockedClientMain, "id" | "ip"> | null }>();
 const emit = defineEmits<{ "update:show": [value: boolean]; removed: [] }>();
 
 const message = useMessage();

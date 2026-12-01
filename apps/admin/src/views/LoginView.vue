@@ -16,6 +16,7 @@ import { useAuthStore } from "@/stores/auth";
 import { getBootstrapStatus, createUser } from "@/api/usr";
 import { apiErrorMessage } from "@/api/http";
 import BrandLogo from "@/components/common/BrandLogo.vue";
+import ThemeSwitcher from "@/components/common/ThemeSwitcher.vue";
 
 const authStore = useAuthStore();
 const route = useRoute();
@@ -104,6 +105,9 @@ onMounted(async () => {
 
 <template>
   <main class="login">
+    <div class="login__theme">
+      <ThemeSwitcher />
+    </div>
     <div class="login__glow" aria-hidden="true" />
     <NCard class="login__card">
       <div class="login__brand">
@@ -181,6 +185,13 @@ onMounted(async () => {
   overflow: hidden;
 }
 
+.login__theme {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+}
+
 .login__glow {
   position: absolute;
   top: -20%;
@@ -190,9 +201,8 @@ onMounted(async () => {
   transform: translateX(-50%);
   background: radial-gradient(
     circle,
-    rgba(99, 226, 183, 0.16),
-    rgba(99, 226, 183, 0.05) 45%,
-    transparent 70%
+    var(--c-primary-soft),
+    transparent 68%
   );
   pointer-events: none;
 }

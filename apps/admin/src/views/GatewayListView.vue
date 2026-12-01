@@ -66,7 +66,7 @@ const columns: DataTableColumns<GatewayStateItem> = [
       )
   },
   {
-    title: "Applied",
+    title: "Snapshot",
     key: "snapshot_version",
     width: 110,
     render: (row) =>
@@ -77,7 +77,7 @@ const columns: DataTableColumns<GatewayStateItem> = [
           bordered: false,
           type: row.snapshot_version === snapshotStore.version ? "success" : "warning"
         },
-        { default: () => (row.snapshot_version === snapshotStore.version ? "current" : "behind") }
+        { default: () => (row.snapshot_version === snapshotStore.version ? "synced" : "behind") }
       )
   },
   {

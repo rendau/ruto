@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from "vue";
+import { computed, onMounted, onUnmounted } from "vue";
 import { useRouter } from "vue-router";
-import { darkTheme } from "naive-ui";
-import { themeOverrides } from "@/theme";
+import { getNaiveTheme, getThemeOverrides } from "@/theme";
 import { useAuthStore } from "@/stores/auth";
+import { useUiStore } from "@/stores/ui";
 import NaiveBridge from "@/components/common/NaiveBridge.vue";
 
 const router = useRouter();
 const authStore = useAuthStore();
+const uiStore = useUiStore();
+
+const naiveTheme = computed(() => getNaiveTheme(uiStore.themeId));
+const themeOverrides = computed(() => getThemeOverrides(uiStore.themeId));
 
 function onAuthRequired(): void {
   authStore.logout();
@@ -28,7 +32,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <n-config-provider :theme="darkTheme" :theme-overrides="themeOverrides">
+  <n-config-provider :theme="naiveTheme" :theme-overrides="themeOverrides">
     <n-global-style />
     <n-loading-bar-provider>
       <n-message-provider placement="top-right" :max="4">

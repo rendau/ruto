@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onMounted, reactive, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 import {
   NButton,
   NDataTable,
@@ -22,16 +23,35 @@ import {
 import { deleteUser, listUsers, updateUser } from "@/api/usr";
 import { apiErrorMessage } from "@/api/http";
 import { useAuthStore } from "@/stores/auth";
+import { useContextNav, type AccessSectionId } from "@/composables/useContextNav";
 import { useIsMobile } from "@/composables/useIsMobile";
 import PageContainer from "@/components/common/PageContainer.vue";
 import SectionCard from "@/components/common/SectionCard.vue";
+import ApiKeySection from "@/components/apikey/ApiKeySection.vue";
+import OAuthGrantSection from "@/components/oauth/OAuthGrantSection.vue";
 import UsrFormModal from "@/components/usr/UsrFormModal.vue";
 import UsrDetailDrawer from "@/components/usr/UsrDetailDrawer.vue";
 import type { UsrMain } from "@/api/types";
 
+const route = useRoute();
 const message = useMessage();
 const authStore = useAuthStore();
+const contextNav = useContextNav();
 const isMobile = useIsMobile();
+
+const activeSection = computed<AccessSectionId>(() => {
+  const tab = route.query.tab;
+  if (tab === "api-keys" || tab === "oauth") return tab;
+  return "users";
+});
+
+watch(
+  activeSection,
+  (sec) => {
+    contextNav.setAccessSection(sec);
+  },
+  { immediate: true }
+);
 
 const rows = ref<UsrMain[]>([]);
 const loading = ref(false);
@@ -248,6 +268,31 @@ onMounted(fetchUsers);
 
 <template>
   <PageContainer :width="1080">
+    <template v-if="activeSection === 'api-keys'">
+      <div class="page-head">
+        <div>
+          <h1 class="page-head__title">API keys</h1>
+          <p class="page-head__sub muted">
+            Programmatic access for AI agents (MCP) and automated services like pulse
+          </p>
+        </div>
+      </div>
+      <ApiKeySection />
+    </template>
+
+    <template v-else-if="activeSection === 'oauth'">
+      <div class="page-head">
+        <div>
+          <h1 class="page-head__title">OAuth applications</h1>
+          <p class="page-head__sub muted">
+            External MCP clients authorized to access ruto on your behalf
+          </p>
+        </div>
+      </div>
+      <OAuthGrantSection />
+    </template>
+
+    <template v-else>
     <div class="page-head">
       <div>
         <h1 class="page-head__title">Users</h1>
@@ -362,6 +407,7 @@ onMounted(fetchUsers);
 
     <UsrFormModal v-model:show="showForm" :user="editing" @saved="fetchUsers" />
     <UsrDetailDrawer v-model:show="showDetail" :user-id="detailId" />
+    </template>
   </PageContainer>
 </template>
 

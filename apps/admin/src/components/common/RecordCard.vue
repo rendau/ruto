@@ -29,12 +29,13 @@ defineEmits<{ remove: [] }>();
 <style scoped>
 /* The head is tinted blue, not just lighter: a neutral grey reads as one more input. */
 .record {
-  --record-head-bg: #1f2533;
-  --record-line: #323a4d;
+  --record-head-bg: var(--c-record-head);
+  --record-line: var(--c-record-border);
   width: 100%;
   border: 1px solid var(--record-line);
-  border-radius: 8px;
+  border-radius: 9px;
   overflow: hidden;
+  background: var(--c-surface);
 }
 
 .record__head {

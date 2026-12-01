@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, h, onMounted, reactive, ref, watch, type VNodeChild } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import {
   NButton,
   NDataTable,
   NIcon,
+  NInput,
   NRadioButton,
   NRadioGroup,
   NSpin,
@@ -13,10 +15,12 @@ import {
   useMessage,
   type DataTableColumns
 } from "naive-ui";
-import { RefreshOutline } from "@vicons/ionicons5";
+import { BanOutline, OptionsOutline, RefreshOutline, SearchOutline } from "@vicons/ionicons5";
+import { listBlockedClients } from "@/api/blockedClient";
 import { getClientStatOverview, getClientStatTop } from "@/api/clientStat";
 import { apiErrorMessage } from "@/api/http";
 import { useAuthStore } from "@/stores/auth";
+import { useContextNav } from "@/composables/useContextNav";
 import { useIsMobile } from "@/composables/useIsMobile";
 import { formatDuration, formatUnixDateTime, formatUnixRelative } from "@/lib/datetime";
 import { formatCompact, formatCount } from "@/lib/format";
@@ -39,9 +43,11 @@ import SectionCard from "@/components/common/SectionCard.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import SparklineChart from "@/components/monitoring/SparklineChart.vue";
 import BlockClientModal from "@/components/blockedclient/BlockClientModal.vue";
+import UnblockClientModal from "@/components/blockedclient/UnblockClientModal.vue";
 import ClientStatDrawer from "@/components/security/ClientStatDrawer.vue";
 import type {
   BlockedClientMain,
+  ClientStatBlock,
   ClientStatIpLimit,
   ClientStatItem,
   ClientStatKind,
@@ -50,10 +56,15 @@ import type {
 
 const TOP_LIMIT = 50;
 
+const route = useRoute();
+const router = useRouter();
 const message = useMessage();
 const authStore = useAuthStore();
+const contextNav = useContextNav();
 const isMobile = useIsMobile();
 const canBlock = computed(() => authStore.isAdmin);
+const isTrustedOnly = computed(() => route.query.tab === "trusted");
+const clientSearch = ref("");
 
 const range = ref(CLIENT_STAT_DEFAULT_RANGE);
 // relative times ("5m ago") are counted from this moment, moved on every load
@@ -73,6 +84,7 @@ async function loadOverview(): Promise<void> {
     const rep = await getClientStatOverview(rangeSeconds);
     if (seq !== overviewSeq) return;
     overview.value = rep;
+    contextNav.securityStats.trustedCount = rep.trusted.length;
     now.value = Math.floor(Date.now() / 1000);
   } catch (error) {
     if (seq === overviewSeq) message.error(apiErrorMessage(error, "Failed to load client statistics"));
@@ -195,6 +207,16 @@ const top = reactive(
   ) as unknown as Record<ClientStatKind, TopState>
 );
 const current = computed(() => top[tab.value]);
+const filteredRows = computed(() => {
+  const q = clientSearch.value.trim().toLowerCase();
+  if (!q) return current.value.rows;
+  return current.value.rows.filter((row) =>
+    [row.ip, row.trusted, row.last_rule, row.block?.reason, row.block?.created_by]
+      .join(" ")
+      .toLowerCase()
+      .includes(q)
+  );
+});
 
 async function loadTop(kind: ClientStatKind): Promise<void> {
   const state = top[kind];
@@ -217,13 +239,34 @@ async function loadTop(kind: ClientStatKind): Promise<void> {
   }
 }
 
+async function loadActiveBlocksCount(): Promise<void> {
+  try {
+    const rep = await listBlockedClients(false);
+    contextNav.securityStats.activeBlocks = rep.results.filter((r) => r.active).length;
+  } catch {
+    // non-fatal badge update
+  }
+}
+
 function load(): void {
   for (const kind of KINDS) {
     top[kind].loadedRange = 0;
   }
   void loadOverview();
   void loadTop(tab.value);
+  void loadActiveBlocksCount();
 }
+
+watch(
+  isTrustedOnly,
+  (trustedOnly) => {
+    contextNav.setSecuritySection(trustedOnly ? "trusted" : "overview");
+    if (trustedOnly) {
+      tab.value = "trusted";
+    }
+  },
+  { immediate: true }
+);
 
 watch(range, load);
 
@@ -233,19 +276,20 @@ watch(tab, (kind) => {
 
 onMounted(load);
 
-// ---- Drawer and block modal -------------------------------------------------
+// ---- Drawer and block / unblock modals --------------------------------------
 
 const selected = ref<ClientStatItem | null>(null);
 const showDrawer = ref(false);
 const showBlock = ref(false);
 const blockIp = ref("");
+const showUnblock = ref(false);
+const unblockTarget = ref<Pick<BlockedClientMain, "id" | "ip"> | null>(null);
 
 function openClient(row: ClientStatItem): void {
   selected.value = row;
   showDrawer.value = true;
 }
 
-// Fresh rows (another range, a new block) replace the one shown in the drawer.
 function refreshSelected(rows: ClientStatItem[]): void {
   if (!selected.value) return;
   const ip = selected.value.ip;
@@ -256,6 +300,23 @@ function refreshSelected(rows: ClientStatItem[]): void {
 function openBlock(item: ClientStatItem): void {
   blockIp.value = item.ip;
   showBlock.value = true;
+}
+
+function openUnblock(block: ClientStatBlock): void {
+  unblockTarget.value = { id: block.id, ip: block.ip };
+  showUnblock.value = true;
+}
+
+function onUnblocked(): void {
+  if (selected.value && unblockTarget.value && selected.value.block?.id === unblockTarget.value.id) {
+    selected.value = { ...selected.value, block: null };
+  }
+  load();
+}
+
+function editTrustedInRoot(): void {
+  contextNav.setRootSection("trusted");
+  void router.push({ name: "root-config", query: { section: "trusted" } });
 }
 
 function onBlocked(row: BlockedClientMain): void {
@@ -412,6 +473,31 @@ const lastSeenColumn: DataTableColumns<ClientStatItem>[number] = {
     )
 };
 
+const actionColumn = computed<DataTableColumns<ClientStatItem>[number] | null>(() => {
+  if (!canBlock.value) return null;
+  return {
+    title: "",
+    key: "actions",
+    width: 100,
+    align: "right",
+    render: (row) => {
+      if (row.trusted) return null;
+      if (row.block) {
+        return h(
+          NButton,
+          { size: "tiny", secondary: true, onClick: () => openUnblock(row.block!) },
+          { default: () => "Unblock" }
+        );
+      }
+      return h(
+        NButton,
+        { size: "tiny", secondary: true, type: "error", onClick: () => openBlock(row) },
+        { default: () => "Block" }
+      );
+    }
+  };
+});
+
 const columns = computed<DataTableColumns<ClientStatItem>>(() => {
   const address = (withTags: boolean, title = "Address"): DataTableColumns<ClientStatItem>[number] => ({
     title,
@@ -419,6 +505,7 @@ const columns = computed<DataTableColumns<ClientStatItem>>(() => {
     minWidth: 220,
     render: (row) => renderAddress(row, withTags)
   });
+  const maybeAction = actionColumn.value ? [actionColumn.value] : [];
   switch (tab.value) {
     case "blocked":
       return [
@@ -475,7 +562,8 @@ const columns = computed<DataTableColumns<ClientStatItem>>(() => {
               untilText(row)
             )
         },
-        lastSeenColumn
+        lastSeenColumn,
+        ...maybeAction
       ];
     case "limited":
       return [
@@ -491,7 +579,8 @@ const columns = computed<DataTableColumns<ClientStatItem>>(() => {
           ellipsis: { tooltip: true },
           render: (row) => h("span", { class: "mono" }, row.last_rule || "—")
         },
-        lastSeenColumn
+        lastSeenColumn,
+        ...maybeAction
       ];
     case "trusted":
       return [
@@ -515,7 +604,8 @@ const columns = computed<DataTableColumns<ClientStatItem>>(() => {
         rateColumn("recent_rpm"),
         countColumn("Blocked", "blocked", "error"),
         countColumn("Rate limited", "limited", "warning"),
-        lastSeenColumn
+        lastSeenColumn,
+        ...maybeAction
       ];
   }
 });
@@ -529,11 +619,15 @@ function rowKey(row: ClientStatItem): string {
   <PageContainer :width="1180">
     <div class="page-head">
       <div>
-        <h1 class="page-head__title">Security</h1>
+        <h1 class="page-head__title">{{ isTrustedOnly ? "Trusted clients" : "Security & traffic" }}</h1>
         <p class="page-head__sub muted">
-          Who calls the gateways: blocked clients that keep knocking, rate-limit hits, trusted
-          clients and the busiest addresses. Collected by the gateways every 30 s, kept in
-          5-minute steps for 7 days.
+          <template v-if="isTrustedOnly">
+            Trusted networks from Root configuration — they skip blocklists and rate limits.
+          </template>
+          <template v-else>
+            Client traffic, 403 block hits, 429 rate limits and busiest addresses. Collected every
+            30 s, kept in 5-minute steps for 7 days.
+          </template>
         </p>
       </div>
       <div class="page-head__actions">
@@ -545,14 +639,22 @@ function rowKey(row: ClientStatItem): string {
             :label="option.label"
           />
         </NRadioGroup>
-        <NButton tertiary :loading="overviewLoading || current.loading" @click="load">
+        <NButton secondary :loading="overviewLoading || current.loading" @click="load">
           <template #icon><NIcon :component="RefreshOutline" /></template>
           Refresh
+        </NButton>
+        <NButton v-if="isTrustedOnly && canBlock" secondary @click="editTrustedInRoot">
+          <template #icon><NIcon :component="OptionsOutline" /></template>
+          Edit in Root
+        </NButton>
+        <NButton v-else-if="canBlock" type="error" @click="blockIp = ''; showBlock = true">
+          <template #icon><NIcon :component="BanOutline" /></template>
+          Block IP
         </NButton>
       </div>
     </div>
 
-    <div class="sec-tiles">
+    <div v-if="!isTrustedOnly" class="sec-tiles">
       <div v-for="tile in tiles" :key="tile.key" class="sec-tile">
         <span class="sec-tile__label">{{ tile.label }}</span>
         <span
@@ -566,7 +668,11 @@ function rowKey(row: ClientStatItem): string {
       </div>
     </div>
 
-    <SectionCard title="Traffic" :description="`All clients, ${period}, per ${stepText} step`">
+    <SectionCard
+      v-if="!isTrustedOnly"
+      title="Traffic"
+      :description="`All clients, ${period}, per ${stepText} step`"
+    >
       <NSpin :show="overviewLoading && !overview">
         <div class="sec-charts">
           <div class="sec-chart">
@@ -615,6 +721,11 @@ function rowKey(row: ClientStatItem): string {
       title="Trusted clients"
       description="Requests of each trusted client from the Root configuration, busiest first"
     >
+      <template #extra>
+        <NButton v-if="!isTrustedOnly && canBlock" size="tiny" quaternary @click="editTrustedInRoot">
+          Configure in Root →
+        </NButton>
+      </template>
       <div v-if="trustedCharts.length" class="sec-trusted">
         <div v-for="item in trustedCharts" :key="item.name" class="sec-chart">
           <div class="sec-chart__head">
@@ -623,7 +734,7 @@ function rowKey(row: ClientStatItem): string {
           </div>
           <SparklineChart
             :points="item.points"
-            color="#70c0e8"
+            color="var(--c-info)"
             :format-value="formatCount"
             :format-ts="formatTs"
           />
@@ -635,9 +746,20 @@ function rowKey(row: ClientStatItem): string {
     </SectionCard>
 
     <SectionCard>
-      <NTabs v-model:value="tab" type="line" class="sec-tabs">
-        <NTab v-for="kind in KINDS" :key="kind" :name="kind" :tab="TAB_LABEL[kind]" />
-      </NTabs>
+      <div class="sec-table-head">
+        <NTabs v-if="!isTrustedOnly" v-model:value="tab" type="line" class="sec-tabs">
+          <NTab v-for="kind in KINDS" :key="kind" :name="kind" :tab="TAB_LABEL[kind]" />
+        </NTabs>
+        <NInput
+          v-model:value="clientSearch"
+          size="small"
+          clearable
+          placeholder="Filter IP, name, rule…"
+          class="sec-table-head__search"
+        >
+          <template #prefix><NIcon :component="SearchOutline" /></template>
+        </NInput>
+      </div>
       <p class="sec-tab-hint muted">
         {{ TAB_HINT[tab] }} Top {{ TOP_LIMIT }}, {{ period }}. Click an address for details.
         <template v-if="tab !== 'blocked'">
@@ -649,8 +771,8 @@ function rowKey(row: ClientStatItem): string {
 
       <template v-if="isMobile">
         <NSpin :show="current.loading">
-          <div v-if="current.rows.length" class="sec-cards">
-            <div v-for="row in current.rows" :key="rowKey(row)" class="sec-card">
+          <div v-if="filteredRows.length" class="sec-cards">
+            <div v-for="row in filteredRows" :key="rowKey(row)" class="sec-card">
               <div class="sec-card__head">
                 <NButton text type="primary" class="mono sec-card__ip" @click="openClient(row)">
                   {{ row.ip || "—" }}
@@ -692,14 +814,33 @@ function rowKey(row: ClientStatItem): string {
               <p v-else-if="tab === 'limited' && row.last_rule" class="sec-card__line">
                 <span class="muted">last rule</span> <span class="mono">{{ row.last_rule }}</span>
               </p>
-              <span class="sec-card__seen muted" :title="formatUnixDateTime(row.last_seen_at_unix, '')">
-                last seen {{ relative(row.last_seen_at_unix) }}
-              </span>
+              <div class="sec-card__foot">
+                <span class="sec-card__seen muted" :title="formatUnixDateTime(row.last_seen_at_unix, '')">
+                  last seen {{ relative(row.last_seen_at_unix) }}
+                </span>
+                <NButton
+                  v-if="canBlock && row.block"
+                  size="tiny"
+                  secondary
+                  @click="openUnblock(row.block)"
+                >
+                  Unblock
+                </NButton>
+                <NButton
+                  v-else-if="canBlock && !row.trusted"
+                  size="tiny"
+                  secondary
+                  type="error"
+                  @click="openBlock(row)"
+                >
+                  Block
+                </NButton>
+              </div>
             </div>
           </div>
           <EmptyState
             v-else-if="current.loadedRange"
-            :description="EMPTY_TEXT[tab]"
+            :description="clientSearch.trim() ? 'No clients match the filter.' : EMPTY_TEXT[tab]"
             size="medium"
           />
         </NSpin>
@@ -707,14 +848,17 @@ function rowKey(row: ClientStatItem): string {
       <NDataTable
         v-else
         :columns="columns"
-        :data="current.rows"
+        :data="filteredRows"
         :loading="current.loading"
         :row-key="rowKey"
         :bordered="false"
-        :scroll-x="tab === 'blocked' ? 860 : 1060"
+        :scroll-x="tab === 'blocked' ? 920 : 1120"
       >
         <template #empty>
-          <EmptyState :description="EMPTY_TEXT[tab]" size="medium" />
+          <EmptyState
+            :description="clientSearch.trim() ? 'No clients match the filter.' : EMPTY_TEXT[tab]"
+            size="medium"
+          />
         </template>
       </NDataTable>
     </SectionCard>
@@ -727,8 +871,10 @@ function rowKey(row: ClientStatItem): string {
       :range-seconds="range"
       :can-block="canBlock"
       @block="openBlock"
+      @unblock="openUnblock"
     />
     <BlockClientModal v-model:show="showBlock" :ip="blockIp" @saved="onBlocked" />
+    <UnblockClientModal v-model:show="showUnblock" :row="unblockTarget" @removed="onUnblocked" />
   </PageContainer>
 </template>
 
@@ -863,9 +1009,34 @@ function rowKey(row: ClientStatItem): string {
   font-size: 13px;
 }
 
+.sec-table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sec-table-head .sec-tabs {
+  flex: 1 1 auto;
+  min-width: 240px;
+}
+
+.sec-table-head__search {
+  width: 240px;
+  max-width: 100%;
+}
+
 .sec-tab-hint {
   margin: 10px 0 14px;
   font-size: 12.5px;
+}
+
+.sec-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 :deep(.sec-address) {

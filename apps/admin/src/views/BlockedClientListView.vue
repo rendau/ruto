@@ -1,18 +1,28 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, ref, watch, type VNodeChild } from "vue";
 import {
-  NAlert,
   NButton,
   NDataTable,
   NIcon,
+  NInput,
+  NPopover,
+  NRadioButton,
+  NRadioGroup,
   NTag,
   useMessage,
   type DataTableColumns
 } from "naive-ui";
-import { BanOutline, RefreshOutline, ShieldOutline } from "@vicons/ionicons5";
+import {
+  BanOutline,
+  InformationCircleOutline,
+  RefreshOutline,
+  SearchOutline,
+  ShieldOutline
+} from "@vicons/ionicons5";
 import { listBlockedClients } from "@/api/blockedClient";
 import { apiErrorMessage } from "@/api/http";
 import { useAuthStore } from "@/stores/auth";
+import { useContextNav } from "@/composables/useContextNav";
 import { useIsMobile } from "@/composables/useIsMobile";
 import { formatUnixDateTime, formatUnixRelative } from "@/lib/datetime";
 import { BLOCKED_CLIENT_SOURCE_LABEL, BLOCKED_CLIENT_SOURCE_TAG } from "@/constants/enums";
@@ -23,12 +33,13 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import BlockClientModal from "@/components/blockedclient/BlockClientModal.vue";
 import UnblockClientModal from "@/components/blockedclient/UnblockClientModal.vue";
 import LiftAgentBlocksModal from "@/components/blockedclient/LiftAgentBlocksModal.vue";
-import type { BlockedClientMain } from "@/api/types";
+import type { BlockedClientMain, BlockedClientSource } from "@/api/types";
 
 const POLL_INTERVAL_MS = 30_000;
 
 const message = useMessage();
 const authStore = useAuthStore();
+const contextNav = useContextNav();
 const isMobile = useIsMobile();
 const canEdit = computed(() => authStore.isAdmin);
 
@@ -36,7 +47,8 @@ const items = ref<BlockedClientMain[]>([]);
 const loading = ref(false);
 const loaded = ref(false);
 const showHistory = ref(false);
-// relative times ("in 5h") are counted from this moment, moved on every refresh
+const search = ref("");
+const sourceFilter = ref<"all" | BlockedClientSource>("all");
 const now = ref(Math.floor(Date.now() / 1000));
 
 const showBlock = ref(false);
@@ -47,11 +59,6 @@ const showLiftAgent = ref(false);
 let timer: ReturnType<typeof setInterval> | undefined;
 let requestSeq = 0;
 
-// Active blocks first, each group in the server order (newest first).
-const rows = computed(() => [
-  ...items.value.filter((row) => row.active),
-  ...items.value.filter((row) => !row.active)
-]);
 const activeRows = computed(() => items.value.filter((row) => row.active));
 const activeCount = computed(() => activeRows.value.length);
 const activeAgentCount = computed(
@@ -59,22 +66,44 @@ const activeAgentCount = computed(
 );
 const historyCount = computed(() => items.value.length - activeCount.value);
 
-const emptyText = computed(() =>
-  showHistory.value
+const rows = computed(() => {
+  const ordered = [
+    ...items.value.filter((row) => row.active),
+    ...items.value.filter((row) => !row.active)
+  ];
+  const q = search.value.trim().toLowerCase();
+  return ordered.filter((row) => {
+    if (sourceFilter.value !== "all" && row.source !== sourceFilter.value) return false;
+    if (!q) return true;
+    return [row.ip, row.reason, row.created_by, row.removed_by, row.remove_reason]
+      .join(" ")
+      .toLowerCase()
+      .includes(q);
+  });
+});
+
+const emptyText = computed(() => {
+  if (search.value.trim() || sourceFilter.value !== "all") {
+    return "No blocks match the current filter.";
+  }
+  return showHistory.value
     ? "No blocks yet — nothing has ever been blocked."
-    : "No active blocks — every client reaches the gateway."
-);
+    : "No active blocks — every client reaches the gateway.";
+});
 
 async function load(): Promise<void> {
   const seq = ++requestSeq;
   loading.value = true;
   try {
     const rep = await listBlockedClients(showHistory.value);
-    // a toggle of "Show history" while a request is in flight wins
     if (seq !== requestSeq) return;
     items.value = rep.results;
     now.value = Math.floor(Date.now() / 1000);
     loaded.value = true;
+    contextNav.securityStats.activeBlocks = items.value.filter((r) => r.active).length;
+    contextNav.securityStats.agentBlocks = items.value.filter(
+      (r) => r.active && r.source === "agent"
+    ).length;
   } catch (error) {
     if (seq === requestSeq) message.error(apiErrorMessage(error, "Failed to load blocked clients"));
   } finally {
@@ -96,7 +125,10 @@ function sourceTag(row: BlockedClientMain) {
       size: "small",
       bordered: false,
       type: BLOCKED_CLIENT_SOURCE_TAG[row.source],
-      title: row.source === "agent" ? "Blocked by an agent with an API key (pulse, an MCP agent)" : "Blocked in the admin"
+      title:
+        row.source === "agent"
+          ? "Blocked by an agent with an API key (pulse, an MCP agent)"
+          : "Blocked in the admin"
     },
     { default: () => BLOCKED_CLIENT_SOURCE_LABEL[row.source] }
   );
@@ -118,7 +150,6 @@ function expiresText(row: BlockedClientMain): string {
   return row.expires_at_unix ? relative(row.expires_at_unix) : "no end";
 }
 
-// For a history row: when and by whom it was lifted, or that it ran out.
 function endedText(row: BlockedClientMain): string {
   if (row.removed_at_unix) {
     return `lifted ${relative(row.removed_at_unix)}${row.removed_by ? ` by ${row.removed_by}` : ""}`;
@@ -216,6 +247,7 @@ function rowClassName(row: BlockedClientMain): string {
 }
 
 onMounted(() => {
+  contextNav.setSecuritySection("blocks");
   void load();
   timer = setInterval(() => {
     now.value = Math.floor(Date.now() / 1000);
@@ -233,14 +265,32 @@ onBeforeUnmount(() => {
   <PageContainer :width="1180">
     <div class="page-head">
       <div>
-        <h1 class="page-head__title">Blocked clients</h1>
+        <div class="page-head__title-row">
+          <h1 class="page-head__title">Blocklist (403)</h1>
+          <NPopover trigger="click" placement="bottom-start" style="max-width: 400px">
+            <template #trigger>
+              <NButton quaternary circle size="small" title="How blocking works">
+                <template #icon><NIcon :component="InformationCircleOutline" /></template>
+              </NButton>
+            </template>
+            <div class="bc-info-pop">
+              A block applies on all gateways within seconds — no Deploy needed. Blocks made with an
+              API key (source <strong>agent</strong>: pulse or an MCP agent) expire in at most 7
+              days, never touch internal networks, and agents can lift only agent blocks. Trusted
+              clients from Root can never be blocked.
+              <template v-if="!canEdit">
+                Administrator rights are required to block or unblock.
+              </template>
+            </div>
+          </NPopover>
+        </div>
         <p class="page-head__sub muted">
-          Addresses and networks the gateways refuse with <span class="mono">403</span> on every
-          route · {{ activeCount }} active
+          Addresses and networks refused with <span class="mono">403</span> on every route ·
+          <strong>{{ activeCount }}</strong> active
         </p>
       </div>
       <div class="page-head__actions">
-        <NButton tertiary :loading="loading" @click="load">
+        <NButton secondary :loading="loading" @click="load">
           <template #icon><NIcon :component="RefreshOutline" /></template>
           Refresh
         </NButton>
@@ -261,20 +311,30 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <NAlert type="info" :bordered="false">
-      A block applies on all gateways within seconds, no Deploy needed. Blocks made with an API key
-      (source <strong>agent</strong>: pulse or an MCP agent) always have an end — at most 7 days —
-      never touch internal networks, and an agent can lift only agent blocks, not a person's. Trusted clients from the Root configuration can never be
-      blocked.
-      <template v-if="!canEdit"> Administrator rights are required to block or unblock.</template>
-    </NAlert>
-
     <SectionCard>
       <div class="bc-toolbar">
-        <SwitchField v-model="showHistory" label="Show history" />
-        <span v-if="showHistory && loaded" class="muted bc-toolbar__count">
-          {{ historyCount }} lifted or expired
-        </span>
+        <NInput
+          v-model:value="search"
+          size="small"
+          clearable
+          placeholder="Search IP, CIDR, reason, author…"
+          class="bc-toolbar__search"
+        >
+          <template #prefix><NIcon :component="SearchOutline" /></template>
+        </NInput>
+
+        <NRadioGroup v-model:value="sourceFilter" size="small" aria-label="Source filter">
+          <NRadioButton value="all" label="All" />
+          <NRadioButton value="admin" label="Admin" />
+          <NRadioButton value="agent" label="Agent" />
+        </NRadioGroup>
+
+        <div class="bc-toolbar__right">
+          <SwitchField v-model="showHistory" label="Show history" />
+          <span v-if="showHistory && loaded" class="muted bc-toolbar__count">
+            {{ historyCount }} ended
+          </span>
+        </div>
       </div>
 
       <template v-if="isMobile">
@@ -287,11 +347,7 @@ onBeforeUnmount(() => {
           >
             <div class="bc-card__head">
               <span class="bc-card__ip mono">{{ row.ip }}</span>
-              <NTag
-                size="small"
-                :bordered="false"
-                :type="BLOCKED_CLIENT_SOURCE_TAG[row.source]"
-              >
+              <NTag size="small" :bordered="false" :type="BLOCKED_CLIENT_SOURCE_TAG[row.source]">
                 {{ BLOCKED_CLIENT_SOURCE_LABEL[row.source] }}
               </NTag>
             </div>
@@ -353,9 +409,15 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
+.page-head__title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .page-head__title {
   margin: 0;
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 700;
 }
 
@@ -368,18 +430,37 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
+}
+
+.bc-info-pop {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--c-text-2);
 }
 
 .bc-toolbar {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-bottom: 16px;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+}
+
+.bc-toolbar__search {
+  flex: 1 1 220px;
+  max-width: 300px;
+}
+
+.bc-toolbar__right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
 }
 
 .bc-toolbar__count {
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 :deep(.bc-address) {
@@ -416,7 +497,6 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-/* lifted and expired blocks stay readable but step back from the active ones */
 :deep(.bc-row--history td) {
   color: var(--c-text-3);
 }

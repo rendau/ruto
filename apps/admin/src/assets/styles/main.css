@@ -1,34 +1,52 @@
 :root {
-  /* Palette — Naive UI default dark scheme (keep in sync with src/theme.ts) */
-  --c-bg: #101014;
-  --c-bg-soft: #18181c;
-  --c-surface: #18181c;
-  --c-surface-2: #202024;
-  --c-surface-3: #2a2a30;
-  --c-border: rgba(255, 255, 255, 0.09);
-  --c-border-strong: rgba(255, 255, 255, 0.16);
-  --c-code-bg: #0e0e12;
+  /* Default fallback tokens (Warm Sand); live theme values are applied via applyThemeToDom in src/theme.ts */
+  --c-bg: #ece6da;
+  --c-rail-bg: #dfd7c7;
+  --c-bg-soft: #e6dfd2;
+  --c-surface: #f5f0e6;
+  --c-surface-2: #eae3d5;
+  --c-surface-3: #dfd6c5;
+  --c-input-bg: #faf6ee;
+  --c-code-bg: #e3dccd;
+  --c-border: rgba(48, 38, 24, 0.11);
+  --c-border-strong: rgba(48, 38, 24, 0.21);
+  --c-hover: rgba(48, 38, 24, 0.045);
+  --c-hover-strong: rgba(48, 38, 24, 0.09);
 
-  --c-primary: #63e2b7;
-  --c-primary-hover: #7fe7c4;
-  --c-primary-soft: rgba(99, 226, 183, 0.14);
-  --c-teal: #63e2b7;
+  --c-primary: #1d7a6c;
+  --c-primary-hover: #166559;
+  --c-primary-pressed: #115349;
+  --c-primary-soft: rgba(29, 122, 108, 0.13);
+  --c-primary-border: rgba(29, 122, 108, 0.34);
+  --c-primary-fg: #f8f5ef;
+  --c-teal: #1a756b;
 
-  --c-text: rgba(255, 255, 255, 0.9);
-  --c-text-2: rgba(255, 255, 255, 0.72);
-  --c-text-3: rgba(255, 255, 255, 0.46);
+  --c-text: #25211b;
+  --c-text-2: #544c41;
+  --c-text-3: #766c5f;
 
-  --c-success: #63e2b7;
-  --c-warning: #f2c97d;
-  --c-error: #e88080;
+  --c-success: #1e7c64;
+  --c-success-soft: rgba(30, 124, 100, 0.13);
+  --c-warning: #a8620c;
+  --c-warning-soft: rgba(184, 114, 20, 0.14);
+  --c-error: #bc3c42;
+  --c-error-soft: rgba(188, 60, 66, 0.12);
+  --c-info: #246a96;
+  --c-info-soft: rgba(36, 106, 150, 0.13);
 
-  --shadow-md: 0 6px 24px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.45);
+  --c-record-head: #e6ded0;
+  --c-record-border: rgba(48, 38, 24, 0.16);
+  --c-diff-before-bg: rgba(188, 60, 66, 0.09);
+  --c-diff-after-bg: rgba(30, 124, 100, 0.1);
+
+  --shadow-md: 0 6px 20px rgba(48, 38, 24, 0.09);
+  --shadow-lg: 0 16px 40px rgba(48, 38, 24, 0.14);
+  --c-scrollbar: rgba(84, 76, 65, 0.26);
+  --c-scrollbar-hover: rgba(84, 76, 65, 0.44);
 
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
     "Liberation Mono", monospace;
 
-  color-scheme: dark;
   font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica,
     Arial, sans-serif;
   line-height: 1.5;
@@ -51,6 +69,7 @@ body,
 body {
   background: var(--c-bg);
   color: var(--c-text);
+  transition: background-color 0.18s ease, color 0.18s ease;
 }
 
 a {
@@ -62,23 +81,23 @@ a {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(120, 134, 158, 0.35) transparent;
+  scrollbar-color: var(--c-scrollbar) transparent;
 }
 
 *::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
 }
 
 *::-webkit-scrollbar-thumb {
-  background: rgba(120, 134, 158, 0.32);
+  background: var(--c-scrollbar);
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: rgba(120, 134, 158, 0.5);
+  background: var(--c-scrollbar-hover);
   background-clip: content-box;
 }
 
@@ -90,12 +109,17 @@ a {
 
 .mono {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 .section-label {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--c-text-3);
 }
@@ -141,20 +165,21 @@ a {
 
 .page-enter-active,
 .page-leave-active {
-  transition: opacity 0.16s ease, transform 0.16s ease;
+  transition: opacity 0.14s ease, transform 0.14s ease;
 }
 
 .page-enter-from {
   opacity: 0;
-  transform: translateY(6px);
+  transform: translateY(4px);
 }
 
 .page-leave-to {
   opacity: 0;
-  transform: translateY(-4px);
+  transform: translateY(-3px);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  body,
   .page-enter-active,
   .page-leave-active {
     transition: none;

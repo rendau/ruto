@@ -20,6 +20,7 @@ import { createEndpoint, updateEndpoint } from "@/api/endpoint";
 import { emptyEndpoint, hasCompressionOverrides, hasRateLimitOverrides } from "@/lib/entities";
 import { rateLimitError } from "@/lib/rateLimit";
 import { hasWildcard, wildcardPathError } from "@/lib/endpointPath";
+import { useDeployPrompt } from "@/composables/useDeployPrompt";
 import { useEntityForm } from "@/composables/useEntityForm";
 import { useIsMobile } from "@/composables/useIsMobile";
 import { useRootStore } from "@/stores/root";
@@ -46,6 +47,7 @@ const props = defineProps<{
 const emit = defineEmits<{ "update:show": [value: boolean]; saved: [] }>();
 
 const message = useMessage();
+const { notifySaved } = useDeployPrompt();
 const rootStore = useRootStore();
 const authStore = useAuthStore();
 const isMobile = useIsMobile();
@@ -137,8 +139,10 @@ const { formRef, submitting, isEdit, submit } = useEntityForm<EndpointMain, Endp
   create: () => createEndpoint(model),
   update: () => updateEndpoint(model),
   messages: { created: "Endpoint created", updated: "Endpoint saved" },
+  silentSuccess: true,
   validate: validateRateLimit,
-  onSaved: () => {
+  onSaved: (created) => {
+    notifySaved(created ? "Endpoint created" : "Endpoint saved");
     emit("saved");
     close();
   }

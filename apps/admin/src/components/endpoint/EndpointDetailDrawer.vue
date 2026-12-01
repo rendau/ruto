@@ -28,6 +28,7 @@ import { apiErrorMessage } from "@/api/http";
 import { getMonitoringStatus } from "@/api/monitoring";
 import { useDrawerResource } from "@/composables/useDrawerResource";
 import { useConfirm } from "@/composables/useConfirm";
+import { useDeployPrompt } from "@/composables/useDeployPrompt";
 import { useIsMobile } from "@/composables/useIsMobile";
 import { useAuthStore } from "@/stores/auth";
 import { useRootStore } from "@/stores/root";
@@ -67,6 +68,7 @@ const message = useMessage();
 const rootStore = useRootStore();
 const authStore = useAuthStore();
 const { confirmDelete } = useConfirm();
+const { notifySaved } = useDeployPrompt();
 const isMobile = useIsMobile();
 
 // Managing endpoints (edit/delete/toggle/test/connect) is allowed only for apps
@@ -183,7 +185,7 @@ async function toggleActive(): Promise<void> {
   toggling.value = true;
   try {
     await updateEndpoint({ ...item.value, active: !item.value.active });
-    message.success(item.value.active ? "Endpoint deactivated" : "Endpoint activated");
+    notifySaved(item.value.active ? "Endpoint deactivated" : "Endpoint activated");
     await reload();
     emit("changed");
   } catch (error) {
@@ -201,7 +203,7 @@ function remove(): void {
     onConfirm: async () => {
       try {
         await deleteEndpoint(endpoint.id);
-        message.success("Endpoint deleted");
+        notifySaved("Endpoint deleted");
         emit("update:show", false);
         emit("changed");
       } catch (error) {

@@ -14,6 +14,7 @@ import {
 import { useAppsStore } from "@/stores/apps";
 import { useAppForm } from "@/composables/useAppForm";
 import { useAuthStore } from "@/stores/auth";
+import { useUiStore } from "@/stores/ui";
 import { stripScheme } from "@/lib/format";
 import type { AppMain } from "@/api/types";
 
@@ -22,6 +23,7 @@ const emit = defineEmits<{ navigate: [] }>();
 const route = useRoute();
 const appsStore = useAppsStore();
 const authStore = useAuthStore();
+const uiStore = useUiStore();
 const { apps, loading } = storeToRefs(appsStore);
 const appForm = useAppForm();
 
@@ -52,8 +54,6 @@ function storeCollapsed(): void {
 
 const currentId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
 
-// Users with full app access manage every app, so "mine" == "all" for them and
-// the scope filter is hidden.
 const showScopeFilter = computed(() => !authStore.hasFullAppAccess);
 
 const filtered = computed<AppMain[]>(() => {
@@ -73,8 +73,6 @@ const filtered = computed<AppMain[]>(() => {
   );
 });
 
-// Named groups sorted alphabetically, ungrouped apps last. Headers are only
-// worth drawing once at least one app has a group.
 const groups = computed<AppGroup[]>(() => {
   const byName = new Map<string, AppMain[]>();
   for (const app of filtered.value) {
@@ -100,8 +98,6 @@ const groups = computed<AppGroup[]>(() => {
 const hasGroups = computed(() => apps.value.some((app) => app.group.trim() !== UNGROUPED));
 
 function isCollapsed(group: AppGroup): boolean {
-  // A search query always shows every match, otherwise collapsed groups would
-  // hide hits the user is looking for.
   return !search.value.trim() && collapsed.value.has(group.name);
 }
 
@@ -128,9 +124,14 @@ function expandGroupOf(appId: string | null): void {
   storeCollapsed();
 }
 
-// Never leave the currently opened app hidden inside a collapsed group, also
-// after the list is reloaded (e.g. the app was just moved to another group).
-watch([currentId, apps], ([id]) => expandGroupOf(id), { immediate: true });
+watch(
+  [currentId, apps],
+  ([id]) => {
+    expandGroupOf(id);
+    if (id) uiStore.setLastAppId(id);
+  },
+  { immediate: true }
+);
 
 function hasGrpc(app: AppMain): boolean {
   return Boolean((app.backend?.grpc_url || "").trim());
@@ -144,7 +145,10 @@ onMounted(() => {
 <template>
   <div class="app-nav">
     <div class="app-nav__head">
-      <span class="app-nav__title section-label">Applications</span>
+      <div class="app-nav__heading">
+        <span class="section-label">Applications</span>
+        <span class="app-nav__count mono">{{ filtered.length }}</span>
+      </div>
       <NButton
         v-if="authStore.isAdmin"
         size="tiny"
@@ -158,7 +162,7 @@ onMounted(() => {
     </div>
 
     <div class="app-nav__search">
-      <NInput v-model:value="search" size="small" placeholder="Search applications" clearable>
+      <NInput v-model:value="search" size="small" placeholder="Filter applications…" clearable>
         <template #prefix><NIcon :component="SearchOutline" /></template>
       </NInput>
     </div>
@@ -203,15 +207,15 @@ onMounted(() => {
             @click="toggleGroup(group)"
           >
             <NIcon
+              class="app-group__chevron"
+              :component="isCollapsed(group) ? ChevronForwardOutline : ChevronDownOutline"
+            />
+            <NIcon
               class="app-group__folder"
               :component="isCollapsed(group) ? FolderOutline : FolderOpenOutline"
             />
             <span class="app-group__name">{{ group.name }}</span>
-            <span class="app-group__count">{{ group.apps.length }}</span>
-            <NIcon
-              class="app-group__chevron"
-              :component="isCollapsed(group) ? ChevronForwardOutline : ChevronDownOutline"
-            />
+            <span class="app-group__count mono">{{ group.apps.length }}</span>
           </button>
           <div v-else-if="hasGroups" class="app-group__divider">
             <span>Ungrouped</span>
@@ -222,7 +226,10 @@ onMounted(() => {
               :key="app.id"
               :to="{ name: 'app-workspace', params: { id: app.id } }"
               class="app-item"
-              :class="{ 'app-item--active': app.id === currentId }"
+              :class="{
+                'app-item--active': app.id === currentId,
+                'app-item--inactive': !app.active
+              }"
               @click="emit('navigate')"
             >
               <span class="app-item__top">
@@ -256,7 +263,22 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px 8px;
+  padding: 14px 14px 10px;
+}
+
+.app-nav__heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.app-nav__count {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--c-surface-2);
+  color: var(--c-text-3);
+  line-height: 1.65;
 }
 
 .app-nav__search {
@@ -279,26 +301,24 @@ onMounted(() => {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition:
-    background-color 0.14s ease,
-    border-color 0.14s ease,
-    color 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .scope-btn:hover {
   color: var(--c-text);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--c-hover);
 }
 
 .scope-btn--active {
-  color: var(--c-text);
+  color: var(--c-primary);
   background: var(--c-primary-soft);
-  border-color: rgba(99, 226, 183, 0.32);
+  border-color: var(--c-primary-border);
 }
 
 .app-nav__list {
   flex: 1 1 auto;
   min-height: 0;
+  padding-bottom: 12px;
 }
 
 .app-nav__empty {
@@ -307,62 +327,43 @@ onMounted(() => {
   font-size: 13px;
 }
 
-/* Named groups are drawn as folders: a bordered card with a tinted header
-   row, so they read as containers rather than as one more app row. */
 .app-group--named {
-  margin: 6px 8px 0;
-  border: 1px solid var(--c-border);
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.02);
-  overflow: hidden;
+  margin: 4px 8px 6px;
 }
 
 .app-group__head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
-  padding: 8px 10px 8px 12px;
+  padding: 6px 8px;
   border: 0;
-  border-bottom: 1px solid var(--c-border);
-  background: rgba(99, 226, 183, 0.07);
-  color: var(--c-text);
-  font-size: 12px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--c-text-2);
+  font-size: 11.5px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.14s ease;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .app-group__head:hover {
-  background: rgba(99, 226, 183, 0.12);
-}
-
-.app-group--collapsed .app-group__head {
-  border-bottom-color: transparent;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--c-text-2);
-}
-
-.app-group--collapsed .app-group__head:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--c-hover);
+  color: var(--c-text);
 }
 
 .app-group__folder {
   flex-shrink: 0;
-  font-size: 16px;
-  color: var(--c-primary);
-}
-
-.app-group--collapsed .app-group__folder {
+  font-size: 14px;
   color: var(--c-text-3);
 }
 
 .app-group__chevron {
   flex-shrink: 0;
-  font-size: 13px;
+  font-size: 12px;
   color: var(--c-text-3);
 }
 
@@ -377,32 +378,32 @@ onMounted(() => {
   flex-shrink: 0;
   font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0;
-  color: var(--c-text-2);
-  background: rgba(255, 255, 255, 0.07);
+  color: var(--c-text-3);
+  background: var(--c-surface-2);
   border-radius: 999px;
-  padding: 0 7px;
+  padding: 0 6px;
   line-height: 1.6;
 }
 
 .app-group--named .app-group__body {
-  padding: 4px;
+  padding: 2px 0 0 8px;
+  margin-left: 11px;
+  border-left: 1px solid var(--c-border);
 }
 
 .app-group--named .app-item {
   margin: 2px 0;
 }
 
-/* Ungrouped apps stay a flat list under a quiet divider label. */
 .app-group__divider {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 14px 16px 4px;
+  gap: 8px;
+  margin: 12px 14px 4px;
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.07em;
   color: var(--c-text-3);
 }
 
@@ -416,23 +417,25 @@ onMounted(() => {
 .app-item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 9px 12px;
+  gap: 3px;
+  padding: 8px 10px;
   margin: 2px 8px;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1px solid transparent;
-  transition:
-    background-color 0.14s ease,
-    border-color 0.14s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
 .app-item:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--c-hover);
 }
 
 .app-item--active {
   background: var(--c-primary-soft);
-  border-color: rgba(99, 226, 183, 0.32);
+  border-color: var(--c-primary-border);
+}
+
+.app-item--inactive {
+  opacity: 0.68;
 }
 
 .app-item__top {
@@ -443,7 +446,7 @@ onMounted(() => {
 }
 
 .app-item__name {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--c-text);
   overflow: hidden;
@@ -451,37 +454,41 @@ onMounted(() => {
   white-space: nowrap;
 }
 
+.app-item--active .app-item__name {
+  color: var(--c-primary);
+}
+
 .app-item__badges {
   display: inline-flex;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
 .app-item__badge {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  padding: 1px 6px;
+  padding: 1px 5px;
   border-radius: 999px;
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
 .app-item__badge--off {
-  background: rgba(232, 178, 58, 0.16);
+  background: var(--c-warning-soft);
   color: var(--c-warning);
 }
 
 .app-item__badge--grpc {
-  background: rgba(34, 211, 197, 0.14);
-  color: var(--c-teal);
+  background: var(--c-badge-grpc-bg);
+  color: var(--c-badge-grpc-fg);
 }
 
 .app-item__meta {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 11.5px;
+  gap: 7px;
+  font-size: 11px;
   color: var(--c-text-3);
   overflow: hidden;
 }

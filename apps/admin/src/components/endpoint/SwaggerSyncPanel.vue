@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import {
   NAlert,
   NButton,
@@ -8,21 +8,21 @@ import {
   NCollapseItem,
   NEmpty,
   NIcon,
+  NInput,
   NModal,
   NPopconfirm,
   NSpin,
   useMessage
 } from "naive-ui";
-import { TrashOutline } from "@vicons/ionicons5";
+import { SearchOutline, TrashOutline } from "@vicons/ionicons5";
 import { getAppSwaggerEndpointsDiff } from "@/api/app";
 import { createEndpoint, deleteEndpoint } from "@/api/endpoint";
 import { apiErrorMessage } from "@/api/http";
 import { emptyEndpoint } from "@/lib/entities";
+import { useSnapshotStore } from "@/stores/snapshot";
 import MethodBadge from "@/components/common/MethodBadge.vue";
 import type { AppMain, AppSwaggerEndpoint, EndpointMain } from "@/api/types";
 
-// readonly shows the diff only: no selection, adding or deleting (for users
-// who can view the app but not manage it).
 const props = defineProps<{
   show: boolean;
   app: AppMain;
@@ -32,9 +32,11 @@ const props = defineProps<{
 const emit = defineEmits<{ "update:show": [value: boolean]; changed: [] }>();
 
 const message = useMessage();
+const snapshotStore = useSnapshotStore();
 
 const loading = ref(false);
 const error = ref("");
+const search = ref("");
 const unregistered = ref<AppSwaggerEndpoint[]>([]);
 const registeredInvalid = ref<AppSwaggerEndpoint[]>([]);
 const selected = ref<Set<string>>(new Set());
@@ -45,8 +47,6 @@ function keyOf(endpoint: AppSwaggerEndpoint): string {
   return `${endpoint.method} ${endpoint.path}`;
 }
 
-// The diff returns endpoints normalized (upper-cased method, single leading slash),
-// so registered endpoints must be normalized the same way to be matched back by id.
 function normalizedKeyOf(method: string, path: string): string {
   const p = path.trim().replace(/^\/+|\/+$/g, "");
   return `${method.trim().toUpperCase()} /${p}`;
@@ -59,9 +59,22 @@ function findRegisteredEndpoint(endpoint: AppSwaggerEndpoint): EndpointMain | un
   );
 }
 
+const filteredUnregistered = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  if (!q) return unregistered.value;
+  return unregistered.value.filter((ep) => `${ep.method} ${ep.path}`.toLowerCase().includes(q));
+});
+
+const allVisibleSelected = computed(
+  () =>
+    filteredUnregistered.value.length > 0 &&
+    filteredUnregistered.value.every((ep) => selected.value.has(keyOf(ep)))
+);
+
 async function load(): Promise<void> {
   loading.value = true;
   error.value = "";
+  search.value = "";
   selected.value = new Set();
   try {
     const rep = await getAppSwaggerEndpointsDiff(props.app.id);
@@ -86,6 +99,21 @@ function toggle(endpoint: AppSwaggerEndpoint): void {
   selected.value = next;
 }
 
+function toggleSelectAllVisible(): void {
+  if (props.readonly) return;
+  const next = new Set(selected.value);
+  if (allVisibleSelected.value) {
+    for (const ep of filteredUnregistered.value) {
+      next.delete(keyOf(ep));
+    }
+  } else {
+    for (const ep of filteredUnregistered.value) {
+      next.add(keyOf(ep));
+    }
+  }
+  selected.value = next;
+}
+
 async function addSelected(): Promise<void> {
   const chosen = unregistered.value.filter((endpoint) => selected.value.has(keyOf(endpoint)));
   if (chosen.length === 0) return;
@@ -99,10 +127,12 @@ async function addSelected(): Promise<void> {
       await createEndpoint(draft);
       created += 1;
     }
+    snapshotStore.markPendingChanges();
     message.success(`Added ${created} endpoint(s)`);
     emit("changed");
     emit("update:show", false);
   } catch (err) {
+    if (created > 0) snapshotStore.markPendingChanges();
     message.error(apiErrorMessage(err, `Added ${created} endpoint(s), then failed`));
     emit("changed");
   } finally {
@@ -119,6 +149,7 @@ async function removeRegisteredInvalid(endpoint: AppSwaggerEndpoint): Promise<vo
   deletingKey.value = keyOf(endpoint);
   try {
     await deleteEndpoint(registered.id);
+    snapshotStore.markPendingChanges();
     registeredInvalid.value = registeredInvalid.value.filter(
       (item) => keyOf(item) !== keyOf(endpoint)
     );
@@ -143,7 +174,7 @@ watch(
   <NModal
     :show="show"
     preset="card"
-    title="Swagger"
+    title="Swagger sync"
     class="swagger-modal"
     :bordered="false"
     @update:show="(value: boolean) => emit('update:show', value)"
@@ -155,16 +186,39 @@ watch(
         <section class="swagger__section">
           <div class="swagger__head">
             <div>
-              <span class="section-label">Unregistered</span>
-              <p class="muted swagger__sub">In swagger but not registered in ruto</p>
+              <span class="section-label">Unregistered ({{ unregistered.length }})</span>
+              <p class="muted swagger__sub">In swagger spec, not yet registered in ruto</p>
             </div>
+            <NButton
+              v-if="!readonly && filteredUnregistered.length"
+              size="tiny"
+              tertiary
+              @click="toggleSelectAllVisible"
+            >
+              {{ allVisibleSelected ? "Clear visible" : `Select all (${filteredUnregistered.length})` }}
+            </NButton>
           </div>
-          <div v-if="unregistered.length" class="swagger__list">
+
+          <NInput
+            v-if="unregistered.length > 4"
+            v-model:value="search"
+            size="small"
+            clearable
+            placeholder="Filter unregistered paths…"
+            class="swagger__search"
+          >
+            <template #prefix><NIcon :component="SearchOutline" /></template>
+          </NInput>
+
+          <div v-if="filteredUnregistered.length" class="swagger__list">
             <div
-              v-for="endpoint in unregistered"
+              v-for="endpoint in filteredUnregistered"
               :key="keyOf(endpoint)"
               class="swagger__row"
-              :class="{ 'swagger__row--readonly': readonly }"
+              :class="{
+                'swagger__row--readonly': readonly,
+                'swagger__row--selected': selected.has(keyOf(endpoint))
+              }"
               @click="toggle(endpoint)"
             >
               <NCheckbox
@@ -177,7 +231,11 @@ watch(
               <code class="swagger__path">{{ endpoint.path }}</code>
             </div>
           </div>
-          <NEmpty v-else size="small" description="Everything is in sync" />
+          <NEmpty
+            v-else
+            size="small"
+            :description="unregistered.length ? 'No paths match the filter' : 'Everything is in sync'"
+          />
         </section>
 
         <section v-if="registeredInvalid.length" class="swagger__section">
@@ -251,7 +309,7 @@ watch(
 .swagger {
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
 }
 
 .swagger__alert {
@@ -271,11 +329,15 @@ watch(
   font-size: 12px;
 }
 
+.swagger__search {
+  margin-bottom: 10px;
+}
+
 .swagger__list {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 320px;
+  max-height: 340px;
   overflow-y: auto;
 }
 
@@ -288,6 +350,16 @@ watch(
   border-radius: 8px;
   background: var(--c-surface);
   cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.swagger__row:hover:not(.swagger__row--readonly):not(.swagger__row--invalid) {
+  background: var(--c-hover);
+}
+
+.swagger__row--selected {
+  border-color: var(--c-primary-border);
+  background: var(--c-primary-soft);
 }
 
 .swagger__row--readonly {
@@ -295,14 +367,13 @@ watch(
 }
 
 .swagger__check {
-  /* The whole row toggles selection; the checkbox is purely visual. */
   pointer-events: none;
 }
 
 .swagger__row--invalid {
   cursor: default;
-  border-color: rgba(232, 178, 58, 0.3);
-  background: rgba(232, 178, 58, 0.06);
+  border-color: var(--c-warning);
+  background: var(--c-warning-soft);
 }
 
 .swagger__delete {

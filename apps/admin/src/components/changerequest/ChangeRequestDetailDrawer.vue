@@ -282,7 +282,7 @@ async function submitReject(): Promise<void> {
                   </div>
                   <div class="diff__cell">
                     <span class="diff__label muted">After</span>
-                    <div v-if="change.after" class="diff__value">{{ change.after }}</div>
+                    <div v-if="change.after" class="diff__value diff__value--after">{{ change.after }}</div>
                     <span v-else class="muted">—</span>
                   </div>
                 </div>
@@ -436,13 +436,13 @@ async function submitReject(): Promise<void> {
 }
 
 .op--update {
-  border-left-color: #70c0e8;
+  border-left-color: var(--c-info);
 }
 
 .op--delete {
-  border-color: rgba(232, 128, 128, 0.35);
+  border-color: var(--c-error);
   border-left-color: var(--c-error);
-  background: rgba(232, 128, 128, 0.06);
+  background: var(--c-error-soft);
 }
 
 .op__head {
@@ -537,10 +537,17 @@ async function submitReject(): Promise<void> {
   color: var(--c-text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  padding: 3px 6px;
+  border-radius: 5px;
 }
 
 .diff__value--before {
   color: var(--c-text-2);
+  background: var(--c-diff-before-bg);
+}
+
+.diff__value--after {
+  background: var(--c-diff-after-bg);
 }
 
 .seen {
