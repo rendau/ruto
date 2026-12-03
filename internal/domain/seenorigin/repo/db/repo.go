@@ -1,8 +1,10 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -62,7 +64,8 @@ func New(con *pgxpool.Pool) *Repo {
 
 // Add merges the counters into the stored ones, the hits into the given day.
 // It is all-or-nothing, so a gateway may safely resend the whole report after
-// a failure.
+// a failure. Rows go in origin order, so concurrent reports of several
+// gateways lock them in the same order and do not deadlock.
 func (r *Repo) Add(ctx context.Context, day time.Time, items []*model.SeenOrigin) error {
 	if len(items) == 0 {
 		return nil
@@ -70,8 +73,12 @@ func (r *Repo) Add(ctx context.Context, day time.Time, items []*model.SeenOrigin
 
 	dayStr := day.Format(time.DateOnly)
 
+	sorted := slices.SortedFunc(slices.Values(items), func(a, b *model.SeenOrigin) int {
+		return cmp.Compare(a.Origin, b.Origin)
+	})
+
 	batch := &pgx.Batch{}
-	for _, item := range items {
+	for _, item := range sorted {
 		batch.Queue(addOriginSQL, item.Origin, item.LastSeenAt, maxRows)
 		batch.Queue(addDaySQL, item.Origin, dayStr, item.Hits)
 	}

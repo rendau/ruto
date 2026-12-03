@@ -1,8 +1,10 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -65,14 +67,24 @@ func New(con *pgxpool.Pool) *Repo {
 }
 
 // Add merges the counters into the stored ones. It is all-or-nothing, so a
-// gateway may safely resend the whole report after a failure.
+// gateway may safely resend the whole report after a failure. Rows go in key
+// order, so concurrent reports of several gateways lock them in the same
+// order and do not deadlock.
 func (r *Repo) Add(ctx context.Context, items []*model.SeenPath) error {
 	if len(items) == 0 {
 		return nil
 	}
 
+	sorted := slices.SortedFunc(slices.Values(items), func(a, b *model.SeenPath) int {
+		return cmp.Or(
+			cmp.Compare(a.EndpointId, b.EndpointId),
+			cmp.Compare(a.Method, b.Method),
+			cmp.Compare(a.Path, b.Path),
+		)
+	})
+
 	batch := &pgx.Batch{}
-	for _, item := range items {
+	for _, item := range sorted {
 		batch.Queue(addSQL,
 			item.EndpointId, item.Method, item.Path, item.AppId,
 			item.Hits, item.HitsNotFound, item.LastSeenAt, item.Sample,
