@@ -47,8 +47,9 @@ func throttleKeys(username string, ip netip.Addr) (string, string) {
 	return addr + "|" + strings.ToLower(username), addr
 }
 
-// Blocked reports whether a sign-in for username from ip is refused now.
-func (t *loginThrottle) Blocked(username string, ip netip.Addr) bool {
+// Blocked reports how long a sign-in for username from ip stays refused, 0
+// when it is allowed now.
+func (t *loginThrottle) Blocked(username string, ip netip.Addr) time.Duration {
 	pairKey, addrKey := throttleKeys(username, ip)
 
 	t.mu.Lock()
@@ -57,12 +58,13 @@ func (t *loginThrottle) Blocked(username string, ip netip.Addr) bool {
 	now := t.now()
 	t.sweep(now)
 
+	var left time.Duration
 	for _, key := range []string{pairKey, addrKey} {
-		if e, ok := t.entries[key]; ok && now.Before(e.blockedUntil) {
-			return true
+		if e, ok := t.entries[key]; ok {
+			left = max(left, e.blockedUntil.Sub(now))
 		}
 	}
-	return false
+	return left
 }
 
 // Failed counts a wrong password for username from ip.
@@ -86,6 +88,23 @@ func (t *loginThrottle) Succeeded(username string, ip netip.Addr) {
 	defer t.mu.Unlock()
 
 	delete(t.entries, pairKey)
+}
+
+// Forget drops the failures for username from every address, as when an
+// administrator sets the user a new password. The address counts are kept, for
+// the same reason as in Succeeded.
+func (t *loginThrottle) Forget(username string) {
+	username = strings.ToLower(username)
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	for key := range t.entries {
+		rest, _ := strings.CutPrefix(key, "addr|")
+		if _, keyUsername, isPair := strings.Cut(rest, "|"); isPair && keyUsername == username {
+			delete(t.entries, key)
+		}
+	}
 }
 
 func (t *loginThrottle) fail(key string, maxFails int, now time.Time) {

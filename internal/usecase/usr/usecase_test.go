@@ -101,6 +101,17 @@ func (s *testUsrService) Delete(_ context.Context, _ int64) error {
 	panic("unexpected call")
 }
 
+func requireTooManyAttempts(t *testing.T, err error, wantDesc string) {
+	t.Helper()
+
+	fullErr, ok := errors.AsType[errs.ErrFull](err)
+	require.True(t, ok, "expected errs.ErrFull, got %v", err)
+	assert.Equal(t, errs.TooManyAttempts, fullErr.Err)
+	if wantDesc != "" {
+		assert.Equal(t, wantDesc, fullErr.Desc)
+	}
+}
+
 func requireUsernameExists(t *testing.T, err error) {
 	t.Helper()
 
@@ -336,15 +347,23 @@ func TestUsecase_Login_Throttled(t *testing.T) {
 	// the password is not even checked
 	authCalls = 0
 	_, err := uc.Login(context.Background(), "Admin", "right", attacker)
-	require.ErrorIs(t, err, errs.TooManyAttempts)
+	requireTooManyAttempts(t, err, "too many failed sign-in attempts, try again in 15 minutes")
 	assert.Zero(t, authCalls)
+
+	// the message counts down the time actually left
+	now = now.Add(throttleLockout - 90*time.Second)
+	_, err = uc.Login(context.Background(), "admin", "right", attacker)
+	requireTooManyAttempts(t, err, "too many failed sign-in attempts, try again in 2 minutes")
+	now = now.Add(time.Minute)
+	_, err = uc.Login(context.Background(), "admin", "right", attacker)
+	requireTooManyAttempts(t, err, "too many failed sign-in attempts, try again in 1 minute")
 
 	// the owner signs in from elsewhere
 	token, err := uc.Login(context.Background(), "admin", "right", owner)
 	require.NoError(t, err)
 	assert.Equal(t, "7:v-hash-1", token)
 
-	now = now.Add(throttleLockout + time.Second)
+	now = now.Add(31 * time.Second)
 	_, err = uc.Login(context.Background(), "admin", "right", attacker)
 	require.NoError(t, err)
 }
@@ -356,11 +375,11 @@ func TestLoginThrottle(t *testing.T) {
 
 	t.Run("one address guessing many usernames", func(t *testing.T) {
 		for i := range throttleAddrMax {
-			require.False(t, th.Blocked(fmt.Sprintf("user%d", i), ip))
+			require.Zero(t, th.Blocked(fmt.Sprintf("user%d", i), ip))
 			th.Failed(fmt.Sprintf("user%d", i), ip)
 		}
-		assert.True(t, th.Blocked("someone-else", ip))
-		assert.False(t, th.Blocked("someone-else", netip.MustParseAddr("203.0.113.10")))
+		assert.Equal(t, throttleLockout, th.Blocked("someone-else", ip))
+		assert.Zero(t, th.Blocked("someone-else", netip.MustParseAddr("203.0.113.10")))
 	})
 
 	now = now.Add(throttleLockout + throttleWindow + time.Second)
@@ -370,7 +389,7 @@ func TestLoginThrottle(t *testing.T) {
 			th.Failed("admin", ip)
 			now = now.Add(throttleWindow/throttlePairMax + time.Minute)
 		}
-		assert.False(t, th.Blocked("admin", ip))
+		assert.Zero(t, th.Blocked("admin", ip))
 	})
 
 	t.Run("success forgets the username's failures", func(t *testing.T) {
@@ -380,7 +399,7 @@ func TestLoginThrottle(t *testing.T) {
 		}
 		th.Succeeded("bob", other)
 		th.Failed("bob", other)
-		assert.False(t, th.Blocked("bob", other))
+		assert.Zero(t, th.Blocked("bob", other))
 	})
 
 	t.Run("sweep drops stale entries", func(t *testing.T) {
@@ -388,4 +407,48 @@ func TestLoginThrottle(t *testing.T) {
 		th.Blocked("anyone", ip)
 		assert.Empty(t, th.entries)
 	})
+}
+
+func TestUsecase_Update_PasswordLiftsLockout(t *testing.T) {
+	usr := &model.Usr{Id: 7, Username: "jane", Active: true, Password: "hash-1"}
+	uc := New(
+		&testUsrService{
+			get: func(_ context.Context, id int64) (*model.Usr, error) {
+				require.Equal(t, int64(7), id)
+				return usr, nil
+			},
+			auth: func(_ context.Context, username, password string) (*model.Usr, bool, error) {
+				if username == "jane" && password == "new-password" {
+					return usr, true, nil
+				}
+				return nil, false, nil
+			},
+			update: func(_ context.Context, _ int64, _ *model.Edit) error { return nil },
+		},
+		&testSessionService{session: &sessionModel.Session{Id: 1, Admin: true}},
+	)
+
+	ip := netip.MustParseAddr("198.51.100.1")
+	other := netip.MustParseAddr("198.51.100.2")
+	for range throttlePairMax {
+		_, err := uc.Login(context.Background(), "Jane", "guess", ip)
+		require.ErrorIs(t, err, errs.NotAuthorized)
+		_, err = uc.Login(context.Background(), "bob", "guess", ip)
+		require.ErrorIs(t, err, errs.NotAuthorized)
+	}
+
+	// a name change alone keeps the lockout
+	require.NoError(t, uc.Update(context.Background(), 7, &model.Edit{Name: new("Jane")}))
+	_, err := uc.Login(context.Background(), "jane", "new-password", ip)
+	requireTooManyAttempts(t, err, "")
+
+	require.NoError(t, uc.Update(context.Background(), 7, &model.Edit{Password: new("new-password")}))
+	_, err = uc.Login(context.Background(), "jane", "new-password", ip)
+	require.NoError(t, err)
+
+	// other usernames from that address stay locked
+	_, err = uc.Login(context.Background(), "bob", "guess", ip)
+	requireTooManyAttempts(t, err, "")
+	_, err = uc.Login(context.Background(), "bob", "guess", other)
+	require.ErrorIs(t, err, errs.NotAuthorized)
 }

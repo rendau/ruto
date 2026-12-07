@@ -24,7 +24,7 @@ func (f *fakeAdminLogin) Login(_ context.Context, username, password string, cli
 	case username == "admin" && password == "pass":
 		return "jwt-token", nil
 	case username == "locked":
-		return "", errs.TooManyAttempts
+		return "", errs.ErrFull{Err: errs.TooManyAttempts, Desc: "try again in 4 minutes"}
 	}
 	return "", errs.NotAuthorized
 }
@@ -68,6 +68,7 @@ func TestAdminSessionLogin(t *testing.T) {
 	handler.ServeHTTP(rec, sessionRequest(http.MethodPost, "https://ruto.example.com", `{"username":"locked","password":"pass"}`))
 	require.Equal(t, http.StatusTooManyRequests, rec.Code)
 	require.Contains(t, rec.Body.String(), `"code":"too_many_attempts"`)
+	require.Contains(t, rec.Body.String(), `"message":"try again in 4 minutes"`)
 	require.Empty(t, rec.Result().Cookies())
 
 	for _, origin := range []string{"", "https://evil.example.com", "https://other.example.com"} {

@@ -52,13 +52,25 @@ func New(srv ServiceI, sessionSvc SessionServiceI) *Usecase {
 	}
 }
 
+func tooManyAttempts(left time.Duration) error {
+	minutes := int((left + time.Minute - 1) / time.Minute)
+	wait := fmt.Sprintf("%d minutes", minutes)
+	if minutes == 1 {
+		wait = "1 minute"
+	}
+	return errs.ErrFull{
+		Err:  errs.TooManyAttempts,
+		Desc: "too many failed sign-in attempts, try again in " + wait,
+	}
+}
+
 // Login checks a username and password from the client at clientIP (invalid
 // when unknown) and returns an admin token.
 func (u *Usecase) Login(ctx context.Context, username, password string, clientIP netip.Addr) (string, error) {
 	username = strings.TrimSpace(username)
 
-	if u.throttle.Blocked(username, clientIP) {
-		return "", errs.TooManyAttempts
+	if left := u.throttle.Blocked(username, clientIP); left > 0 {
+		return "", tooManyAttempts(left)
 	}
 
 	item, found, err := u.svc.AuthByUsernamePassword(ctx, username, password)
@@ -278,6 +290,20 @@ func (u *Usecase) Update(ctx context.Context, id int64, obj *model.Edit) error {
 			return errUsernameExists
 		}
 		return fmt.Errorf("svc.Update: %w", err)
+	}
+
+	if obj.Password != nil {
+		username := ""
+		if obj.Username != nil {
+			username = *obj.Username
+		} else {
+			item, _, err := u.svc.Get(ctx, id, true)
+			if err != nil {
+				return fmt.Errorf("svc.Get: %w", err)
+			}
+			username = item.Username
+		}
+		u.throttle.Forget(username)
 	}
 
 	return nil

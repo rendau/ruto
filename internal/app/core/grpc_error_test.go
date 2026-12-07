@@ -27,6 +27,7 @@ func TestErrorStatusCodes(t *testing.T) {
 		{"no permission", errs.NoPermission, http.StatusForbidden, errs.NoPermission.Error()},
 		{"no permission with desc", errs.ErrFull{Err: errs.NoPermission, Desc: "app is not yours"}, http.StatusForbidden, errs.NoPermission.Error()},
 		{"too many attempts", errs.TooManyAttempts, http.StatusTooManyRequests, errs.TooManyAttempts.Error()},
+		{"too many attempts with desc", errs.ErrFull{Err: errs.TooManyAttempts, Desc: "try again in 4 minutes"}, http.StatusTooManyRequests, errs.TooManyAttempts.Error()},
 		{"business error", errs.ObjectNotFound, http.StatusBadRequest, errs.ObjectNotFound.Error()},
 		{"unexpected error", fmt.Errorf("boom"), http.StatusBadRequest, errs.ServiceNA.Error()},
 	}

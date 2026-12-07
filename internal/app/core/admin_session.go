@@ -58,9 +58,8 @@ func NewAdminSessionHandler(login AdminLoginI, resolver ClientIPResolverI) http.
 					writeSessionError(w, http.StatusUnauthorized, errs.NotAuthorized, "wrong username or password")
 					return
 				}
-				if errors.Is(err, errs.TooManyAttempts) {
-					writeSessionError(w, http.StatusTooManyRequests, errs.TooManyAttempts,
-						"too many failed sign-in attempts, try again in 15 minutes")
+				if fullErr, ok := errors.AsType[errs.ErrFull](err); ok && errors.Is(fullErr.Err, errs.TooManyAttempts) {
+					writeSessionError(w, http.StatusTooManyRequests, errs.TooManyAttempts, fullErr.Desc)
 					return
 				}
 				slog.Error("admin session: login", "error", err)
