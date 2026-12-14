@@ -110,3 +110,37 @@ func TestAuthorizeRealIPOnlyWithoutForwardedFor(t *testing.T) {
 	req.SetRemoteAddr("203.0.113.10:443")
 	require.Equal(t, authReqModel.Denied, authorizer.Authorize(req))
 }
+
+func TestAuthorizeNetworks(t *testing.T) {
+	authorizer := New(&authModel.AuthMethodIPValidation{
+		AllowedIps: []authModel.AuthMethodIPValidationItem{
+			{Ip: "195.162.14.0/23"},
+			{Ip: "2001:db8::/64"},
+			{Ip: "1.1.1.1"},
+			{Ip: "not-an-ip"},
+		},
+	}, clientip.New(nil, nil))
+
+	tests := []struct {
+		remoteAddr string
+		want       authReqModel.Result
+	}{
+		{"195.162.14.0:443", authReqModel.Allowed},
+		{"195.162.15.255:443", authReqModel.Allowed},
+		{"[::ffff:195.162.15.7]:443", authReqModel.Allowed},
+		{"195.162.16.0:443", authReqModel.Denied},
+		{"195.162.13.255:443", authReqModel.Denied},
+		{"[2001:db8::7]:443", authReqModel.Allowed},
+		{"[2001:db8:0:1::7]:443", authReqModel.Denied},
+		{"1.1.1.1:443", authReqModel.Allowed},
+		{"1.1.1.2:443", authReqModel.Denied},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.remoteAddr, func(t *testing.T) {
+			req := &authReqModel.AuthRequest{Headers: http.Header{}}
+			req.SetRemoteAddr(tt.remoteAddr)
+			require.Equal(t, tt.want, authorizer.Authorize(req))
+		})
+	}
+}

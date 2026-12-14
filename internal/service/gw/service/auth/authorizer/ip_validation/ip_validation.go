@@ -7,28 +7,29 @@ import (
 	"github.com/samber/lo"
 
 	authModel "github.com/rendau/ruto/internal/domain/auth/model"
+	rootModel "github.com/rendau/ruto/internal/domain/root/model"
 	"github.com/rendau/ruto/internal/infra/clientip"
 	"github.com/rendau/ruto/internal/service/gw/service/auth/model"
 )
 
 type Authorizer struct {
-	allowedIPMap map[netip.Addr]struct{}
-	clientIP     *clientip.Resolver
+	allowed  []netip.Prefix
+	clientIP *clientip.Resolver
 }
 
 func New(conf *authModel.AuthMethodIPValidation, clientIP *clientip.Resolver) *Authorizer {
-	allowedIPMap := lo.FilterSliceToMap(conf.AllowedIps, func(item authModel.AuthMethodIPValidationItem) (netip.Addr, struct{}, bool) {
-		addr, err := netip.ParseAddr(item.Ip)
+	allowed := lo.FilterMap(conf.AllowedIps, func(item authModel.AuthMethodIPValidationItem, _ int) (netip.Prefix, bool) {
+		prefix, err := rootModel.ParseClientPrefix(item.Ip)
 		if err != nil {
 			slog.Warn("ip_validation: skip invalid allowed ip: " + item.Ip)
-			return netip.Addr{}, struct{}{}, false
+			return netip.Prefix{}, false
 		}
-		return addr, struct{}{}, true
+		return prefix, true
 	})
 
 	return &Authorizer{
-		allowedIPMap: allowedIPMap,
-		clientIP:     clientIP,
+		allowed:  allowed,
+		clientIP: clientIP,
 	}
 }
 
@@ -44,7 +45,7 @@ func (a *Authorizer) Authorize(req *model.AuthRequest) model.Result {
 		"real_ip", req.ExtractRealIP().String(),
 		"cf_connecting_ip", req.ExtractCfConnectingIP().String(),
 		"client_ip", clientIP.String(),
-		"allowed_ips", lo.Map(lo.Keys(a.allowedIPMap), func(ip netip.Addr, _ int) string { return ip.String() }),
+		"allowed_ips", lo.Map(a.allowed, func(prefix netip.Prefix, _ int) string { return prefix.String() }),
 		"trusted_proxy_addresses", lo.Map(a.clientIP.Trusted(), func(ip netip.Prefix, _ int) string { return ip.String() }),
 		"remote_addr", req.RemoteAddr,
 	)
@@ -56,6 +57,6 @@ func (a *Authorizer) checkIP(ip netip.Addr) bool {
 	if !ip.IsValid() {
 		return false
 	}
-	_, ok := a.allowedIPMap[ip]
-	return ok
+	ip = ip.Unmap().WithZone("")
+	return lo.ContainsBy(a.allowed, func(prefix netip.Prefix) bool { return prefix.Contains(ip) })
 }

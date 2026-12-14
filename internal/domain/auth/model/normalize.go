@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"github.com/samber/lo"
@@ -124,5 +125,23 @@ func (m *AuthMethodIPValidation) Normalize() error {
 	if len(m.AllowedIps) == 0 {
 		return fmt.Errorf("allowed_ips: empty")
 	}
+	for i, item := range m.AllowedIps {
+		// a {{VAR}} value is known only after the gateway interpolates it
+		if strings.Contains(item.Ip, "{{") {
+			continue
+		}
+		if !isAddrOrPrefix(item.Ip) {
+			return fmt.Errorf("allowed_ips[%d]: %q is not an IP address or network", i, item.Ip)
+		}
+	}
 	return nil
+}
+
+func isAddrOrPrefix(raw string) bool {
+	if strings.Contains(raw, "/") {
+		_, err := netip.ParsePrefix(raw)
+		return err == nil
+	}
+	_, err := netip.ParseAddr(raw)
+	return err == nil
 }

@@ -39,3 +39,21 @@ func TestAuthMethodJWTNormalize(t *testing.T) {
 		require.Equal(t, []string{"admin", "moderator"}, item.Roles)
 	})
 }
+
+func TestAuthMethodIPValidationNormalize(t *testing.T) {
+	for _, ip := range []string{"1.1.1.1", " 195.162.14.0/23 ", "195.162.14.5/23", "2001:db8::1", "2001:db8::/64", "{{OFFICE_IP}}"} {
+		t.Run("valid "+ip, func(t *testing.T) {
+			item := AuthMethodIPValidation{AllowedIps: []AuthMethodIPValidationItem{{Ip: ip}}}
+			require.NoError(t, item.Normalize())
+		})
+	}
+
+	for _, ip := range []string{"1.1.1", "195.162.14.0/33", "office", "1.1.1.1-1.1.1.9"} {
+		t.Run("invalid "+ip, func(t *testing.T) {
+			item := AuthMethodIPValidation{AllowedIps: []AuthMethodIPValidationItem{{Ip: "1.1.1.1"}, {Ip: ip}}}
+			err := item.Normalize()
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "allowed_ips[1]")
+		})
+	}
+}
