@@ -173,8 +173,7 @@ func (s *Origins) addBatch(batch map[string]*OriginItem) {
 
 // NormalizeOrigin brings an Origin header value to the form allow_origins
 // uses: lower-case "scheme://host[:port]". The second result is false for
-// anything that is not an http(s) origin, including the "null" a browser
-// sends for opaque origins.
+// anything else, including the "null" a browser sends for opaque origins.
 func NormalizeOrigin(raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || len(raw) > maxOriginLen {
@@ -184,10 +183,8 @@ func NormalizeOrigin(raw string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return "", false
-	}
-	if parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" ||
+	if parsed.Scheme == "" || parsed.Host == "" || parsed.User != nil ||
+		parsed.RawQuery != "" || parsed.Fragment != "" ||
 		(parsed.Path != "" && parsed.Path != "/") || strings.Contains(parsed.Host, "*") {
 		return "", false
 	}

@@ -18,8 +18,14 @@ func TestNormalizeOrigin(t *testing.T) {
 		{raw: " https://App.Example.com/ ", want: "https://app.example.com"},
 		{raw: "http://localhost:5173", want: "http://localhost:5173"},
 		{raw: "HTTPS://*.Example.com:8443", want: "https://*.example.com:8443"},
-		{raw: "app.example.com", wantErr: "scheme must be http or https"},
-		{raw: "ftp://app.example.com", wantErr: "scheme must be http or https"},
+		{raw: "capacitor://Localhost/", want: "capacitor://localhost"},
+		{raw: "ionic://localhost", want: "ionic://localhost"},
+		{raw: "app.example.com", wantErr: "must be an origin"},
+		{raw: "localhost:5173", wantErr: "must be an origin"},
+		{raw: "//app.example.com", wantErr: "must be an origin"},
+		{raw: "capacitor://", wantErr: "must be an origin"},
+		{raw: "file:///Users/app/index.html", wantErr: "must be an origin"},
+		{raw: "null", wantErr: "must be an origin"},
 		{raw: "https://app.example.com/api", wantErr: "must be an origin"},
 		{raw: "https://app.example.com?x=1", wantErr: "must be an origin"},
 		{raw: "https://*", wantErr: "wildcard"},
@@ -41,16 +47,16 @@ func TestNormalizeOrigin(t *testing.T) {
 }
 
 func TestRootCorsNormalizeOrigins(t *testing.T) {
-	cors := RootCors{AllowOrigins: []string{" ", "https://A.example.com/", "https://a.example.com", "*"}}
+	cors := RootCors{AllowOrigins: []string{" ", "https://A.example.com/", "https://a.example.com", "capacitor://Localhost", "*"}}
 	require.NoError(t, cors.Normalize())
-	assert.Equal(t, []string{"https://a.example.com", "*"}, cors.AllowOrigins)
+	assert.Equal(t, []string{"https://a.example.com", "capacitor://localhost", "*"}, cors.AllowOrigins)
 
 	cors = RootCors{AllowOrigins: []string{"https://ok.example.com", "nope"}}
-	require.ErrorContains(t, cors.Normalize(), "allow_origins[1]: scheme must be http or https")
+	require.ErrorContains(t, cors.Normalize(), "allow_origins[1]: must be an origin")
 }
 
 func TestOriginMatcher(t *testing.T) {
-	m := NewOriginMatcher([]string{"https://app.example.com", "https://*.fronts.example", "http://*.localhost:5173"})
+	m := NewOriginMatcher([]string{"https://app.example.com", "https://*.fronts.example", "http://*.localhost:5173", "capacitor://localhost"})
 	assert.False(t, m.Any())
 
 	for _, origin := range []string{
@@ -59,6 +65,8 @@ func TestOriginMatcher(t *testing.T) {
 		"https://shop.fronts.example",
 		"https://a.b.fronts.example",
 		"http://admin.localhost:5173",
+		"capacitor://localhost",
+		"CAPACITOR://Localhost",
 	} {
 		assert.True(t, m.Listed(origin), origin)
 	}

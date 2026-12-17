@@ -12,8 +12,8 @@ const AnyOrigin = "*"
 const originWildcard = "*."
 
 // normalizeOrigin brings one allow_origins entry to its canonical form: "*",
-// an exact origin "https://app.example.com[:port]" or a subdomain pattern
-// "https://*.example.com[:port]". Scheme and host are lower case, a path is
+// an exact origin "scheme://host[:port]" or a subdomain pattern
+// "scheme://*.example.com[:port]". Scheme and host are lower case, a path is
 // not allowed.
 func normalizeOrigin(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
@@ -24,10 +24,8 @@ func normalizeOrigin(raw string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid url: %w", err)
 	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return "", fmt.Errorf("scheme must be http or https")
-	}
-	if parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" ||
+	if parsed.Scheme == "" || parsed.Host == "" || parsed.User != nil ||
+		parsed.RawQuery != "" || parsed.Fragment != "" ||
 		(parsed.Path != "" && parsed.Path != "/") {
 		return "", fmt.Errorf("must be an origin: scheme://host[:port]")
 	}

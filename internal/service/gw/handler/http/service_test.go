@@ -895,6 +895,29 @@ func TestService_CorsMiddleware(t *testing.T) {
 			wantStatusCode: http.StatusForbidden,
 			wantBackendHit: false,
 		},
+		{
+			name: "custom scheme origin such as capacitor is admitted on preflight",
+			cors: &rootModel.RootCors{
+				Enabled:          true,
+				AllowCredentials: true,
+				AllowOrigins:     []string{"capacitor://localhost"},
+				AllowMethods:     []string{http.MethodGet, http.MethodPost},
+				AllowHeaders:     []string{"Authorization"},
+			},
+			requestMethod: http.MethodOptions,
+			requestPath:   "/account/profile",
+			headers: http.Header{
+				"Origin":                        []string{"capacitor://localhost"},
+				"Access-Control-Request-Method": []string{http.MethodGet},
+			},
+			wantStatusCode:   http.StatusNoContent,
+			wantBackendHit:   false,
+			wantAllowOrigin:  "capacitor://localhost",
+			wantAllowMethods: "GET, POST",
+			wantAllowHeaders: "Authorization",
+			wantAllowCreds:   "true",
+			wantVaryContains: []string{"Origin", "Access-Control-Request-Method", "Access-Control-Request-Headers"},
+		},
 	}
 
 	for _, tt := range tests {

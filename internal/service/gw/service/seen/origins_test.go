@@ -17,6 +17,8 @@ func TestNormalizeOrigin(t *testing.T) {
 		"HTTPS://a.example.com:8443":  "https://a.example.com:8443",
 		"http://[::1]:3000":           "http://[::1]:3000",
 		"https://xn--d1acufc.example": "https://xn--d1acufc.example",
+		"capacitor://Localhost/":      "capacitor://localhost",
+		"ionic://localhost":           "ionic://localhost",
 	}
 	for raw, want := range ok {
 		got, valid := NormalizeOrigin(raw)
@@ -25,7 +27,8 @@ func TestNormalizeOrigin(t *testing.T) {
 	}
 
 	for _, raw := range []string{
-		"", "null", "*", "https://*.example.com", "ftp://x.example", "example.com",
+		"", "null", "*", "https://*.example.com", "example.com", "localhost:5173",
+		"//a.example.com", "capacitor://", "file:///Users/app/index.html",
 		"https://a.example.com/api", "https://a.example.com?x=1", "https://a.example.com#f",
 		"https://user@a.example.com", "https://" + string(make([]byte, maxOriginLen)),
 	} {
